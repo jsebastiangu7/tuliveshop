@@ -410,7 +410,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
         <div class="dcard"><h3>Mayores saldos pendientes</h3><div id="opDebts"></div></div>
       </div>
     </div>
-    <div id="dashSummary" style="margin-top:14px"></div>
     <div class="panel glass" style="margin-top:14px">
       <h2>Utilidad bruta</h2>
       <div class="toolbar">
@@ -611,10 +610,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <h3 style="margin-top:20px">🚚 Enviados</h3><div id="logisSent"></div>
   </section>
 
+  <!-- FINANZAS -->
+  <section id="view-fin" class="view"></section>
+
   <!-- CONFIGURACIÓN -->
   <section id="view-config" class="view">
     <h1>Configuración</h1>
-    <p class="note">Apariencia, utilidad, objetivos, donaciones, factura, pagos, contacto y voz de alertas.</p>
+    <p class="note">Apariencia, modo cristiano, factura, pagos, contacto y voz de alertas.</p>
     <div class="panel glass">
       <h2>Apariencia</h2>
       <div class="fgrid">
@@ -636,35 +638,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
       <div class="actions" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" onclick="dzSave()">Guardar diseño</button><button class="btn" onclick="dzReset()">Restablecer</button></div>
     </div>
     <div class="panel glass">
-      <h2>Utilidad: diezmo, ofrenda y reinversión</h2>
-      <div class="fgrid">
-        <div class="field"><label>Diezmo (% de la utilidad)</label><input id="gDiezmo" type="number" min="0" max="100"></div>
-        <div class="field"><label>Ofrenda (% de la utilidad)</label><input id="gOfrenda" type="number" min="0" max="100"></div>
-        <div class="field"><label>Reinversión sugerida</label><select id="gReinv"><option value="1">Habilitado</option><option value="0">Deshabilitado</option></select></div>
-        <div class="field"><label>% sugerido de reinversión</label><input id="gReinvPct" type="number" min="0" max="100"></div>
-      </div>
-      <div class="actions" style="margin-top:12px"><button class="btn primary" onclick="saveProfitCfg()">Guardar utilidad</button></div>
-    </div>
-    <div class="panel glass">
-      <h2>Objetivos (máximo 3)</h2>
-      <div class="fgrid" style="align-items:end">
-        <div class="field" style="flex:2"><label>Nombre del objetivo</label><input id="gcName"></div>
-        <div class="field" style="flex:1"><label>Monto meta</label><input id="gcTarget" type="number" min="0"></div>
-        <div class="field"><label>&nbsp;</label><button class="btn primary" onclick="saveGoal()">Agregar objetivo</button></div>
-      </div>
-      <div id="goalsCfg" style="margin-top:14px"></div>
-    </div>
-    <div class="panel glass">
-      <h2>Donaciones certificadas</h2>
-      <div class="fgrid">
-        <div class="field"><label>Entidad / destinatario</label><input id="dnEntity"></div>
-        <div class="field"><label>Valor</label><input id="dnAmount" type="number" min="0"></div>
-        <div class="field"><label>Certificado / comprobante</label><input id="dnCert"></div>
-        <div class="field"><label>Fecha</label><input id="dnDate" type="date"></div>
-        <div class="field"><label>Nota</label><input id="dnNote"></div>
-        <div class="field"><label>&nbsp;</label><button class="btn primary" onclick="saveDonation()">Registrar donación</button></div>
-      </div>
-      <div id="donList" style="margin-top:14px"></div>
+      <h2>Modo cristiano</h2>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gChristian" onchange="saveChristianMode()"> Habilitar modo cristiano (diezmos y ofrendas)</label>
+      <p class="note" style="margin-top:6px">Al habilitarlo aparece la sección «Diezmos y ofrendas» en Finanzas, donde se configuran porcentajes y entregas.</p>
     </div>
     <div class="panel glass">
       <h2>Datos de la factura</h2>
@@ -914,7 +890,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <script src="/legal-docs.js?v=2"></script>
 <script src="/wallets.js?v=1"></script>
 <script src="/scanner.js?v=1"></script>
-<script src="/admin.js?v=28"></script>
+<script src="/admin.js?v=29"></script>
+<script src="/finance.js?v=1"></script>
 <script>
 // Toggle de tema
 function toggleTheme() {

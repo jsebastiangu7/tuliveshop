@@ -485,7 +485,7 @@ function yearOptions() {
 function fillSelectKeep(sel, html, def) { const cur = sel.value; sel.innerHTML = html; sel.value = [...sel.options].some(o => o.value === cur) ? cur : def; }
 function profitConfig() {
   const c = (CFG && CFG.profit_config) || {};
-  return { diezmoPct: Number(c.diezmoPct ?? 10), ofrendaPct: Number(c.ofrendaPct ?? 10), reinvEnabled: c.reinvEnabled !== false, reinvPct: Number(c.reinvPct ?? 40) };
+  return { christianMode: c.christianMode ?? (c.diezmoPct !== undefined || c.ofrendaPct !== undefined), diezmoPct: Number(c.diezmoPct ?? 10), ofrendaPct: Number(c.ofrendaPct ?? 10), reinvEnabled: c.reinvEnabled !== false, reinvPct: Number(c.reinvPct ?? 40) };
 }
 function investmentOf(key) {
   return PRODUCTS.filter(p => String(p.purchase_date || '').slice(0, 7) === key)
@@ -698,72 +698,9 @@ async function loadDash() {
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   set('mVentas', money(d.ventas)); set('mAbonos', money(d.abonos)); set('mSaldo', money(d.saldo));
   set('mAbiertos', d.abiertos); set('mStock', d.stockBajo);
-  renderSummary();
   renderUtilidad();
   renderProfitBox(); renderGoalsBox(); renderInventoryValue();
   renderLogisDash(); fillDashboardClients(); renderClientOrders(); renderRecent(); renderLow();
-}
-function renderSummary() {
-  const box = $('dashSummary'); if (!box) return;
-  const pc = profitConfig();
-  const base = 'cobrado';
-  const nowK = today().slice(0, 7), prevK = monthKeysBack(2, nowK)[0];
-  const utilOf = k => monthUtilBase(k, base);
-  const rate = y => computeTax(y).efectiva;
-  const libreOf = k => { const u = utilOf(k); return u - u * pc.diezmoPct / 100 - u * pc.ofrendaPct / 100 - (pc.reinvEnabled ? u * pc.reinvPct / 100 : 0) - u * rate(k.slice(0, 4)); };
-  const utilM = utilOf(nowK), utilP = utilOf(prevK);
-  const diez = utilM * pc.diezmoPct / 100, ofr = utilM * pc.ofrendaPct / 100;
-  const reinvS = pc.reinvEnabled ? utilM * pc.reinvPct / 100 : 0;
-  const impM = utilM * rate(nowK.slice(0, 4));
-  const libre = libreOf(nowK);
-  const act = GOALS.filter(g => g.active);
-  const topGoal = act.map(g => ({ ...g, pct: g.target > 0 ? Math.min(100, g.contributed / g.target * 100) : 0 })).sort((a, b) => b.pct - a.pct)[0];
-  const delta = utilP !== 0 ? ((utilM - utilP) / Math.abs(utilP) * 100) : null;
-  const y = nowK.slice(0, 4);
-  const utilY = monthKeysBack(12, y + '-12').reduce((a, k) => a + utilOf(k), 0);
-  const dyCalc = utilY * pc.diezmoPct / 100, ofCalc = utilY * pc.ofrendaPct / 100;
-  const entregado = DONATIONS.filter(d => String(d.donation_date || '').slice(0, 4) === y).reduce((a, d) => a + d.amount, 0);
-  const keys = monthKeysBack(6, nowK);
-  box.innerHTML = `
-<div class="note" style="margin-bottom:8px">Resumen ${MONTHS_ES[Number(nowK.slice(5, 7)) - 1]} ${y} · sobre lo cobrado</div>
-<div class="grid cards3">
-  <div class="card"><div class="label">Utilidad neta del mes</div><div class="metric">${money(utilM)}</div>
-    <div class="note">${delta === null ? 'Sin mes anterior para comparar' : (delta >= 0 ? '▲ ' : '▼ ') + Math.abs(delta).toFixed(1) + '% vs mes anterior (' + money(utilP) + ')'}</div></div>
-  <div class="card"><div class="label">Libre del mes</div><div class="metric">${money(libre)}</div>
-    <div class="note">después de diezmo, ofrenda, impuesto y reinversión</div></div>
-  <div class="card"><div class="label">Objetivos</div><div class="metric">${topGoal ? topGoal.pct.toFixed(0) + '%' : 'Sin objetivos'}</div>
-    <div class="note">${act.length} activo(s) · ${GOALS.filter(g => g.target > 0 && g.contributed >= g.target).length} cumplido(s)</div></div>
-  <div class="card"><div class="label">Diezmo y ofrenda del año</div><div class="metric">${money(entregado)} entregado</div>
-    <div class="note">calculado ${money(dyCalc + ofCalc)} · pendiente ${money(Math.max(0, dyCalc + ofCalc - entregado))}</div></div>
-  <div class="card"><div class="label">Reinversión sugerida</div><div class="metric">${pc.reinvEnabled ? money(reinvS) : 'Desactivada'}</div>
-    <div class="note">listo para reponer inventario top</div></div>
-</div>
-<div class="grid dashboard-grid" style="margin-top:14px">
-  <div class="panel"><h2>Utilidad neta y libre (6 meses)</h2><div id="chUtilNetaLibre"></div></div>
-  <div class="panel"><h2>Reparto de la utilidad del mes</h2><div id="chReparto"></div></div>
-</div>
-<div class="grid dashboard-grid" style="margin-top:14px">
-  <div class="panel"><h2>Cumplimiento de objetivos</h2><div id="sumGoals"></div></div>
-  <div class="panel"><h2>Reinversión: sugerida vs real</h2><div id="sumReinv"></div></div>
-</div>`;
-  chartBars('chUtilNetaLibre', keys.map(mesLabel), [
-    { name: 'Utilidad neta', values: keys.map(utilOf), color: CH_COLORS[0] },
-    { name: 'Libre', values: keys.map(libreOf), color: CH_COLORS[1] },
-  ], { label: 'Utilidad neta y libre por mes' });
-  chartDonut('chReparto', [
-    { label: 'Libre', value: Math.max(0, libre), color: CH_COLORS[0] },
-    { label: 'Diezmo', value: diez, color: CH_COLORS[6] },
-    { label: 'Ofrenda', value: ofr, color: CH_COLORS[2] },
-    { label: 'Impuesto estimado', value: impM, color: CH_COLORS[3] },
-    { label: 'Reinversión', value: reinvS, color: CH_COLORS[1] },
-  ], { label: 'Reparto de la utilidad del mes' });
-  const actG = GOALS.filter(g => g.active);
-  if (actG.length) chartHBars('sumGoals', actG.map(g => ({ label: g.name, value: g.contributed, extra: (g.target > 0 ? Math.min(100, g.contributed / g.target * 100).toFixed(0) + '%' : '') })), { full: money });
-  else put('sumGoals', '<div class="empty">Sin objetivos activos. Créalos en Configuración.</div>');
-  chartBars('sumReinv', keys.map(mesLabel), [
-    { name: 'Reinversión sugerida', values: keys.map(k => monthUtilBase(k, base) * pc.reinvPct / 100), color: CH_COLORS[0] },
-    { name: 'Invertido en inventario', values: keys.map(k => investmentOf(k)), color: CH_COLORS[2] },
-  ], { label: 'Reinversión sugerida vs real' });
 }
 function renderUtilidad() {
   if (!$('utilView')) return;
@@ -859,7 +796,7 @@ function renderGoalsBox() {
 }
 function openGoalPay() {
   const act = GOALS.filter(g => g.active);
-  if (!act.length) { toast('⚠ Crea o activa un objetivo en Configuración primero'); return; }
+  if (!act.length) { toast('⚠ Crea o activa una meta en Finanzas → Metas primero'); return; }
   $('gpGoal').innerHTML = act.map(g => `<option value="${g.id}">${esc(g.name)} — ${money(g.contributed)} / ${money(g.target)}</option>`).join('');
   $('gpAmount').value = ''; $('gpDate').value = today();
   openModal('goalPayModal');
@@ -870,7 +807,7 @@ async function saveGoalPayment() {
   try {
     await api('/api/admin/goals/' + gid + '/payments', { method: 'POST', body: { amount, payment_date: $('gpDate').value || today() } });
     closeModal('goalPayModal'); toast('✔ Aporte registrado');
-    GOALS = await api('/api/admin/goals'); renderGoalsBox(); renderSummary();
+    GOALS = await api('/api/admin/goals'); renderGoalsBox(); try { finRefreshGoals(); } catch (e) {}
   } catch (e) { toast('⚠ ' + e.message); }
 }
 function renderInventoryValue() {
@@ -1513,8 +1450,6 @@ async function loadConfig() {
   try { if (window.pkVoiceFill) window.pkVoiceFill(); } catch (e) {}
   try { if ($('voiceOn')) $('voiceOn').checked = localStorage.getItem('pkVoice') !== '0'; } catch (e) {}
   CFG = await api('/api/admin/settings');
-  GOALS = await api('/api/admin/goals');
-  DONATIONS = await api('/api/admin/donations');
   const ic = CFG.invoice_config || {};
   const set = (id, v) => { const el = $(id); if (el) el.value = v; };
   set('iEmpresa', ic.empresa || ''); set('iNit', ic.nit || ''); set('iTel', ic.telefono || '');
@@ -1527,67 +1462,15 @@ async function loadConfig() {
   set('gBagsLabel', CFG.bags_label || ''); set('gBagsIcon', typeof CFG.bags_icon === 'string' ? CFG.bags_icon : '🛍️'); set('gShipTpl', CFG.shipping_template || ''); set('gHelpTpl', CFG.help_template || '');
   set('gPrefix', CFG.order_prefix || ''); set('gStart', CFG.order_start || 1); set('gDigits', CFG.order_digits || 5);
   set('gMin', CFG.min_payment_amount || 0);
-  const pc = profitConfig();
-  set('gDiezmo', pc.diezmoPct); set('gOfrenda', pc.ofrendaPct);
-  set('gReinv', pc.reinvEnabled ? '1' : '0'); set('gReinvPct', pc.reinvPct);
+  { const cm = $('gChristian'); if (cm) cm.checked = !!profitConfig().christianMode; }
   set('uiThemeSel', localStorage.getItem('uiTheme') || 'light');
   set('uiLayoutSel', localStorage.getItem('uiLayout') || 'top'); try { dzLoad(); } catch (e) {}
-  renderGoalsCfg(); renderDonations();
 }
-async function saveProfitCfg() {
-  const pc = {
-    diezmoPct: Math.max(0, Math.min(100, Number($('gDiezmo').value) || 0)),
-    ofrendaPct: Math.max(0, Math.min(100, Number($('gOfrenda').value) || 0)),
-    reinvEnabled: $('gReinv').value === '1',
-    reinvPct: Math.max(0, Math.min(100, Number($('gReinvPct').value) || 0)),
-  };
-  try { await api('/api/admin/settings', { method: 'PUT', body: { profit_config: pc } }); CFG.profit_config = pc; toast('✔ Utilidad configurada'); renderSummary(); }
-  catch (e) { toast('⚠ ' + e.message); }
-}
-function renderGoalsCfg() {
-  put('goalsCfg', GOALS.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>Objetivo</th><th>Meta</th><th>Aportado</th><th>Activo</th><th>Acciones</th></tr></thead><tbody>' +
-    GOALS.map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${money(g.target)}</td><td>${money(g.contributed)}</td><td>${g.active ? '<span class="pill ok">Sí</span>' : '<span class="pill">No</span>'}</td><td class="acts"><button class="btn" onclick="toggleGoal('${g.id}',${!g.active})">${g.active ? 'Inactivar' : 'Activar'}</button><button class="btn" onclick="editGoal('${g.id}')">Editar</button><button class="btn danger" onclick="delGoal('${g.id}')">Eliminar</button></td></tr>`).join('') + '</tbody></table></div>'
-    : '<p class="note">Sin objetivos aún (máximo 3).</p>');
-}
-async function saveGoal() {
-  try {
-    await api('/api/admin/goals', { method: 'POST', body: { name: $('gcName').value.trim(), target: Number($('gcTarget').value) || 0 } });
-    $('gcName').value = ''; $('gcTarget').value = '';
-    toast('✔ Objetivo creado'); GOALS = await api('/api/admin/goals'); renderGoalsCfg();
-  } catch (e) { toast('⚠ ' + e.message); }
-}
-async function toggleGoal(id, active) {
-  try { await api('/api/admin/goals/' + id, { method: 'PUT', body: { active } }); GOALS = await api('/api/admin/goals'); renderGoalsCfg(); toast('✔ Objetivo actualizado'); }
-  catch (e) { toast('⚠ ' + e.message); }
-}
-async function editGoal(id) {
-  const g = GOALS.find(x => x.id === id); if (!g) return;
-  const name = prompt('Nombre del objetivo:', g.name); if (name === null) return;
-  const target = prompt('Monto meta:', g.target); if (target === null) return;
-  try { await api('/api/admin/goals/' + id, { method: 'PUT', body: { name, target: Number(target) || 0 } }); GOALS = await api('/api/admin/goals'); renderGoalsCfg(); toast('✔ Objetivo actualizado'); }
-  catch (e) { toast('⚠ ' + e.message); }
-}
-async function delGoal(id) {
-  if (!confirm('¿Eliminar este objetivo y sus aportes?')) return;
-  try { await api('/api/admin/goals/' + id, { method: 'DELETE' }); GOALS = await api('/api/admin/goals'); renderGoalsCfg(); toast('Objetivo eliminado'); }
-  catch (e) { toast('⚠ ' + e.message); }
-}
-function renderDonations() {
-  put('donList', DONATIONS.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Entidad</th><th>Valor</th><th>Certificado</th><th>Nota</th><th></th></tr></thead><tbody>' +
-    DONATIONS.map(d => `<tr><td>${esc(d.donation_date)}</td><td><b>${esc(d.entity)}</b></td><td>${money(d.amount)}</td><td>${esc(d.certificate || '—')}</td><td>${esc(d.note || '')}</td><td class="acts"><button class="btn danger" onclick="delDonation('${d.id}')">Eliminar</button></td></tr>`).join('') + '</tbody></table></div>'
-    : '<p class="note">Sin donaciones certificadas registradas.</p>');
-}
-async function saveDonation() {
-  try {
-    await api('/api/admin/donations', { method: 'POST', body: { entity: $('dnEntity').value.trim(), amount: Number($('dnAmount').value) || 0, certificate: $('dnCert').value.trim(), donation_date: $('dnDate').value || today(), note: $('dnNote').value.trim() } });
-    $('dnEntity').value = ''; $('dnAmount').value = ''; $('dnCert').value = ''; $('dnNote').value = '';
-    toast('✔ Donación registrada'); DONATIONS = await api('/api/admin/donations'); renderDonations();
-  } catch (e) { toast('⚠ ' + e.message); }
-}
-async function delDonation(id) {
-  if (!confirm('¿Eliminar esta donación?')) return;
-  try { await api('/api/admin/donations/' + id, { method: 'DELETE' }); DONATIONS = await api('/api/admin/donations'); renderDonations(); toast('Donación eliminada'); }
-  catch (e) { toast('⚠ ' + e.message); }
+async function saveChristianMode() {
+  const on = !!$('gChristian').checked;
+  const pc = Object.assign({}, profitConfig(), { christianMode: on });
+  try { await api('/api/admin/settings', { method: 'PUT', body: { profit_config: pc } }); CFG.profit_config = pc; toast(on ? '✔ Modo cristiano habilitado' : '✔ Modo cristiano deshabilitado'); }
+  catch (e) { $('gChristian').checked = !on; toast('⚠ ' + e.message); }
 }
 function readImg(input, kind) {
   const f = input.files && input.files[0]; if (!f) return;
@@ -2205,7 +2088,7 @@ async function executeWipe() {
     };
   }
   function safeRender() {
-    [renderSummary, function () { if (OVR) renderOverview(OVR); }, renderUtilidad, renderProfitBox, renderGoalsBox,
+    [function () { if (OVR) renderOverview(OVR); }, renderUtilidad, renderProfitBox, renderGoalsBox,
       renderInventoryValue, renderLogisDash, fillDashboardClients, renderClientOrders, renderRecent, renderLow]
       .forEach(function (fn) { try { fn(); } catch (e) { console.warn('Render parcial:', e); } });
   }
@@ -2296,13 +2179,10 @@ async function executeWipe() {
   set('gBagsLabel', CFG.bags_label || ''); set('gBagsIcon', typeof CFG.bags_icon === 'string' ? CFG.bags_icon : '🛍️'); set('gShipTpl', CFG.shipping_template || ''); set('gHelpTpl', CFG.help_template || '');
       set('gPrefix', CFG.order_prefix || ''); set('gStart', CFG.order_start || 1); set('gDigits', CFG.order_digits || 5);
       set('gMin', CFG.min_payment_amount || 0);
-      var pc = profitConfig();
-      set('gDiezmo', pc.diezmoPct); set('gOfrenda', pc.ofrendaPct);
-      set('gReinv', pc.reinvEnabled ? '1' : '0'); set('gReinvPct', pc.reinvPct);
+      { var cm = $('gChristian'); if (cm) cm.checked = !!profitConfig().christianMode; }
       set('uiThemeSel', localStorage.getItem('uiTheme') || 'light');
       set('uiLayoutSel', localStorage.getItem('uiLayout') || 'top'); try { dzLoad(); } catch (e) {}
     }
-    try { renderGoalsCfg(); } catch (e) {} try { renderDonations(); } catch (e) {}
     failBanner('config', f);
   };
   [['clients', 'loadClients'], ['orders', 'loadOrders'], ['logis', 'loadLogistics'], ['abonos', 'loadReports'], ['cats', 'loadCats']].forEach(function (pair) {

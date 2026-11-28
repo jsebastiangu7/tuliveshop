@@ -39,20 +39,36 @@ export async function ensureSchema() {
       resolved_at  TIMESTAMPTZ
     )`);
   await pool.query(`CREATE INDEX IF NOT EXISTS reservations_portfolio_idx ON reservations (portfolio_id, status)`);
-
-  // Notificaciones push: un token de celular por usuario (un cliente con varias tiendas tiene un usuario por tienda)
+  // Finanzas: gastos (operativos, mensuales generales, etc.) y plantillas de gastos fijos que se registran solos
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS device_tokens (
-      id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id      UUID NOT NULL,
-      portfolio_id UUID,
-      role         TEXT NOT NULL,
-      token        TEXT NOT NULL,
-      updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (user_id, token)
+    CREATE TABLE IF NOT EXISTS expenses (
+      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      portfolio_id   UUID NOT NULL,
+      expense_date   DATE NOT NULL,
+      concept        TEXT NOT NULL,
+      category       TEXT NOT NULL DEFAULT 'Otros',
+      amount         NUMERIC(14,2) NOT NULL,
+      payment_method TEXT,
+      note           TEXT,
+      recurring_id   UUID,
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
-  await pool.query(`CREATE INDEX IF NOT EXISTS device_tokens_portfolio_idx ON device_tokens (portfolio_id, role)`);
-  await pool.query(`CREATE INDEX IF NOT EXISTS device_tokens_token_idx ON device_tokens (token)`);
-  // Último "Anunciar Live" de la tienda (límite de 1 cada 10 minutos)
-  await pool.query(`ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS last_live_push_at TIMESTAMPTZ`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS expenses_portfolio_date_idx ON expenses (portfolio_id, expense_date)`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS expense_recurring (
+      id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      portfolio_id UUID NOT NULL,
+      concept      TEXT NOT NULL,
+      category     TEXT NOT NULL DEFAULT 'Otros',
+      amount       NUMERIC(14,2) NOT NULL,
+      frequency    TEXT NOT NULL DEFAULT 'monthly',
+      start_date   DATE NOT NULL,
+      next_due     DATE NOT NULL,
+      active       BOOLEAN NOT NULL DEFAULT TRUE,
+      note         TEXT,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS expense_recurring_pf_idx ON expense_recurring (portfolio_id, active, next_due)`);
+  // Tipo de entrega (diezmo / ofrenda / donación) en la tabla de donaciones existente
+  await pool.query(`DO $$ BEGIN IF to_regclass('donations') IS NOT NULL THEN ALTER TABLE donations ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'donacion'; END IF; END $$`);
 }

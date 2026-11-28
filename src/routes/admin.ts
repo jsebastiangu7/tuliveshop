@@ -902,6 +902,174 @@ router.put('/logistics/:id', async (req: AuthRequest, res: Response) => {
   } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
 });
 
+
+/* ─────────────── Finanzas: gastos, gastos fijos y resumen de utilidad neta ─────────────── */
+const cleanTxt = (v: any, max: number) => String(v ?? '').trim().slice(0, max);
+const expenseBody = (b: any) => {
+  const concept = cleanTxt(b.concept, 120), category = cleanTxt(b.category, 60) || 'Otros';
+  const amount = Number(b.amount);
+  if (!concept) return { error: 'Escribe el concepto del gasto' };
+  if (!(amount > 0) || amount > 1e11) return { error: 'El valor debe ser mayor a 0' };
+  return { concept, category, amount, payment_method: cleanTxt(b.payment_method, 40) || null, note: cleanTxt(b.note, 300) || null };
+};
+const nextDueOf = (freq: string, startDate: string, cur: string) => {
+  if (freq === 'weekly') return addDays(cur, 7);
+  const y = Number(cur.slice(0, 4)), m = Number(cur.slice(5, 7));       // m: mes actual (1-12)
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const dim = new Date(Date.UTC(ny, nm, 0)).getUTCDate();               // días del mes siguiente
+  const day = Math.min(Number(startDate.slice(8, 10)), dim);            // conserva el día de inicio (31 → fin de mes)
+  return ny + '-' + String(nm).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+};
+/* Registra los gastos fijos vencidos (uno por periodo). Es idempotente: cada periodo se cierra en una transacción con bloqueo. */
+async function materializeRecurring(pf: string) {
+  const t = bogotaToday();
+  const { rows: due } = await pool.query(`SELECT id FROM expense_recurring WHERE portfolio_id=$1 AND active AND next_due <= $2`, [pf, t]);
+  for (const d of due) {
+    for (let i = 0; i < 36; i++) {
+      const db = await pool.connect();
+      let more = false;
+      try {
+        await db.query('BEGIN');
+        const { rows: [r] } = await db.query(`SELECT * FROM expense_recurring WHERE id=$1 AND active AND next_due <= $2 FOR UPDATE`, [d.id, t]);
+        if (r) {
+          const due = String(r.next_due instanceof Date ? r.next_due.toISOString() : r.next_due).slice(0, 10);
+          const start = String(r.start_date instanceof Date ? r.start_date.toISOString() : r.start_date).slice(0, 10);
+          await db.query(`INSERT INTO expenses (portfolio_id, expense_date, concept, category, amount, note, recurring_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+            [pf, due, r.concept, r.category, r.amount, r.note, r.id]);
+          await db.query(`UPDATE expense_recurring SET next_due=$2 WHERE id=$1`, [r.id, nextDueOf(r.frequency, start, due)]);
+          more = true;
+        }
+        await db.query('COMMIT');
+      } catch (e) { try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ } throw e; }
+      finally { db.release(); }
+      if (!more) break;
+    }
+  }
+}
+const expRow = (r: any) => ({ ...r, amount: Number(r.amount), expense_date: String(r.expense_date instanceof Date ? r.expense_date.toISOString() : r.expense_date).slice(0, 10) });
+const recRow = (r: any) => ({ ...r, amount: Number(r.amount), start_date: String(r.start_date instanceof Date ? r.start_date.toISOString() : r.start_date).slice(0, 10), next_due: String(r.next_due instanceof Date ? r.next_due.toISOString() : r.next_due).slice(0, 10) });
+
+router.get('/expenses', async (req: AuthRequest, res: Response) => {
+  try {
+    const pf = pfOf(req); const rg = rangeOf(req);
+    if (!rg) return res.status(400).json({ error: 'Rango de fechas inválido' });
+    await materializeRecurring(pf);
+    const { rows } = await pool.query(`SELECT * FROM expenses WHERE portfolio_id=$1 AND expense_date BETWEEN $2 AND $3 ORDER BY expense_date DESC, created_at DESC LIMIT 2000`, [pf, rg.from, rg.to]);
+    const { rows: cats } = await pool.query(`SELECT DISTINCT category FROM expenses WHERE portfolio_id=$1 ORDER BY category`, [pf]);
+    res.json({ from: rg.from, to: rg.to, expenses: rows.map(expRow), categories: cats.map((c: any) => c.category) });
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+router.post('/expenses', async (req: AuthRequest, res: Response) => {
+  try {
+    const v: any = expenseBody(req.body); if (v.error) return res.status(400).json({ error: v.error });
+    const date = isDay(req.body.expense_date) ? req.body.expense_date : bogotaToday();
+    const { rows: [r] } = await pool.query(`INSERT INTO expenses (portfolio_id, expense_date, concept, category, amount, payment_method, note) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [pfOf(req), date, v.concept, v.category, v.amount, v.payment_method, v.note]);
+    res.json(expRow(r));
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+router.get('/expenses/recurring', async (req: AuthRequest, res: Response) => {
+  try {
+    await materializeRecurring(pfOf(req));
+    const { rows } = await pool.query(`SELECT * FROM expense_recurring WHERE portfolio_id=$1 ORDER BY active DESC, concept`, [pfOf(req)]);
+    res.json(rows.map(recRow));
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+router.post('/expenses/recurring', async (req: AuthRequest, res: Response) => {
+  try {
+    const v: any = expenseBody(req.body); if (v.error) return res.status(400).json({ error: v.error });
+    const freq = req.body.frequency === 'weekly' ? 'weekly' : 'monthly';
+    const start = isDay(req.body.start_date) ? req.body.start_date : bogotaToday();
+    const { rows: [r] } = await pool.query(`INSERT INTO expense_recurring (portfolio_id, concept, category, amount, frequency, start_date, next_due, note) VALUES ($1,$2,$3,$4,$5,$6,$6,$7) RETURNING *`,
+      [pfOf(req), v.concept, v.category, v.amount, freq, start, v.note]);
+    await materializeRecurring(pfOf(req));
+    const { rows: [fresh] } = await pool.query(`SELECT * FROM expense_recurring WHERE id=$1`, [r.id]);
+    res.json(recRow(fresh));
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+router.put('/expenses/recurring/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    const pf = pfOf(req);
+    const { rows: [cur] } = await pool.query(`SELECT * FROM expense_recurring WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pf]);
+    if (!cur) return res.status(404).json({ error: 'Gasto fijo no encontrado' });
+    const b = req.body;
+    const v: any = expenseBody({ concept: b.concept ?? cur.concept, category: b.category ?? cur.category, amount: b.amount ?? cur.amount, note: b.note ?? cur.note });
+    if (v.error) return res.status(400).json({ error: v.error });
+    const active = b.active === undefined ? cur.active : !!b.active;
+    // Al reactivar un gasto fijo no se cobran los periodos en que estuvo pausado: la próxima fecha salta a hoy o más adelante
+    let next = String(cur.next_due instanceof Date ? cur.next_due.toISOString() : cur.next_due).slice(0, 10);
+    if (active && !cur.active) { const t = bogotaToday(); const st = String(cur.start_date instanceof Date ? cur.start_date.toISOString() : cur.start_date).slice(0, 10); let g = 0; while (next < t && g++ < 400) next = nextDueOf(cur.frequency, st, next); }
+    const { rows: [r] } = await pool.query(`UPDATE expense_recurring SET concept=$3, category=$4, amount=$5, note=$6, active=$7, next_due=$8 WHERE id=$1 AND portfolio_id=$2 RETURNING *`,
+      [cur.id, pf, v.concept, v.category, v.amount, v.note, active, next]);
+    res.json(recRow(r));
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+router.delete('/expenses/recurring/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    const { rowCount } = await pool.query(`DELETE FROM expense_recurring WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
+    if (!rowCount) return res.status(404).json({ error: 'Gasto fijo no encontrado' });
+    res.json({ ok: true });   // los gastos ya registrados se conservan
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+router.put('/expenses/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    const v: any = expenseBody(req.body); if (v.error) return res.status(400).json({ error: v.error });
+    const date = isDay(req.body.expense_date) ? req.body.expense_date : null;
+    const { rows: [r] } = await pool.query(`UPDATE expenses SET concept=$3, category=$4, amount=$5, payment_method=$6, note=$7, expense_date=COALESCE($8::date, expense_date) WHERE id=$1 AND portfolio_id=$2 RETURNING *`,
+      [req.params.id, pfOf(req), v.concept, v.category, v.amount, v.payment_method, v.note, date]);
+    if (!r) return res.status(404).json({ error: 'Gasto no encontrado' });
+    res.json(expRow(r));
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+router.delete('/expenses/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    const { rowCount } = await pool.query(`DELETE FROM expenses WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
+    if (!rowCount) return res.status(404).json({ error: 'Gasto no encontrado' });
+    res.json({ ok: true });
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+
+/* Resumen financiero del rango + serie de los últimos 12 meses (hasta el mes de "to") */
+router.get('/finance/summary', async (req: AuthRequest, res: Response) => {
+  try {
+    const pf = pfOf(req); const rg = rangeOf(req);
+    if (!rg) return res.status(400).json({ error: 'Rango de fechas inválido' });
+    await materializeRecurring(pf);
+    const { from, to } = rg;
+    let y = Number(to.slice(0, 4)), m = Number(to.slice(5, 7)) - 11;
+    while (m < 1) { m += 12; y--; }
+    const winFrom = y + '-' + String(m).padStart(2, '0') + '-01';
+    const [cur, win, expR, expW, last, shipR] = await Promise.all([
+      rangeKpis(pf, from, to),
+      Promise.all([saleLines(pf, winFrom, to), payRows(pf, winFrom, to)]),
+      pool.query(`SELECT category, SUM(amount)::float AS total, COUNT(*)::int AS n FROM expenses WHERE portfolio_id=$1 AND expense_date BETWEEN $2 AND $3 GROUP BY category ORDER BY total DESC`, [pf, from, to]),
+      pool.query(`SELECT to_char(expense_date,'YYYY-MM') AS m, SUM(amount)::float AS total FROM expenses WHERE portfolio_id=$1 AND expense_date BETWEEN $2 AND $3 GROUP BY 1`, [pf, winFrom, to]),
+      pool.query(`SELECT MAX(expense_date)::text AS d FROM expenses WHERE portfolio_id=$1`, [pf]),
+      // Envío de compra de la mercancía vendida (shipping_cost del producto, o de los componentes del kit), por día
+      pool.query(`SELECT (COALESCE(oi.added_at, o.created_at) AT TIME ZONE '${TZ}')::date::text AS d,
+                  SUM(COALESCE(p.shipping_cost, (SELECT SUM(kc.quantity*pp.shipping_cost) FROM kit_components kc JOIN products pp ON pp.id=kc.product_id WHERE kc.kit_id=oi.kit_id), 0) * oi.quantity)::float AS envio
+           FROM order_items oi JOIN orders o ON o.id = oi.order_id LEFT JOIN products p ON p.id = oi.product_id
+           WHERE o.portfolio_id=$1 AND o.status NOT IN ('canceled','expired')
+             AND (COALESCE(oi.added_at, o.created_at) AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3 GROUP BY 1`, [pf, winFrom, to]),
+    ]);
+    const months: any[] = [];
+    { let yy = Number(winFrom.slice(0, 4)), mm = Number(winFrom.slice(5, 7)); const ey = Number(to.slice(0, 4)), em = Number(to.slice(5, 7));
+      while (yy < ey || (yy === ey && mm <= em)) { months.push({ month: yy + '-' + String(mm).padStart(2, '0'), ventas: 0, costo: 0, envio: 0, cobrado: 0, gastos: 0 }); mm++; if (mm > 12) { mm = 1; yy++; } } }
+    const at = new Map(months.map(x => [x.month, x]));
+    for (const l of win[0]) { const o = at.get(String(l.d).slice(0, 7)); if (o) { o.ventas += l.venta; o.costo += l.costo; } }
+    for (const p of win[1]) { const o = at.get(String(p.d).slice(0, 7)); if (o) o.cobrado += p.amount; }
+    let envioRange = 0;
+    for (const e of shipR.rows) { const o = at.get(String(e.d).slice(0, 7)); if (o) o.envio += e.envio; if (e.d >= from && e.d <= to) envioRange += e.envio; }
+    for (const g of expW.rows) { const o = at.get(g.m); if (o) o.gastos += g.total; }
+    const gastos = expR.rows.map((r: any) => ({ category: r.category, total: r.total, n: r.n }));
+    res.json({
+      from, to, ventas: cur.k.ventas, costo: cur.k.costo, envio_compra: envioRange, cobrado: cur.k.cobrado,
+      gastos_total: gastos.reduce((a: number, r: any) => a + r.total, 0), gastos_por_categoria: gastos,
+      last_expense_date: last.rows[0]?.d || null, today: bogotaToday(), months,
+    });
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+
 /* ─────────────── Objetivos y Donaciones ─────────────── */
 router.get('/goals', async (req: AuthRequest, res: Response) => {
   try {
@@ -971,8 +1139,8 @@ router.post('/donations', async (req: AuthRequest, res: Response) => {
     const entity = String(req.body.entity || '').trim();
     const amount = Number(req.body.amount) || 0;
     if (!entity || amount <= 0) return res.status(400).json({ error: 'Entidad y valor mayores a 0 son obligatorios' });
-    const { rows: [d] } = await pool.query(`INSERT INTO donations (portfolio_id, entity, amount, certificate, donation_date, note) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [pf, entity, amount, req.body.certificate || null, req.body.donation_date || new Date().toISOString().slice(0, 10), req.body.note || null]);
+    const { rows: [d] } = await pool.query(`INSERT INTO donations (portfolio_id, entity, amount, certificate, donation_date, note, kind) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [pf, entity, amount, req.body.certificate || null, req.body.donation_date || new Date().toISOString().slice(0, 10), req.body.note || null, ['diezmo', 'ofrenda', 'donacion'].includes(req.body.kind) ? req.body.kind : 'donacion']);
     res.json({ ...d, amount: Number(d.amount) });
   } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
 });

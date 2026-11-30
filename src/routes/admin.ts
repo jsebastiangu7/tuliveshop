@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
+import { randomBytes, createHash } from 'node:crypto';
 import { pool } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import type { AuthRequest } from '../middleware/auth.js';
@@ -529,6 +530,7 @@ router.get('/clients', async (req: AuthRequest, res: Response) => {
     const pf = pfOf(req);
     const { rows } = await pool.query(
       `SELECT u.id, u.name, u.whatsapp, u.email, u.city, u.address, u.status, u.created_at,
+         (u.pin_hash IS NOT NULL AND NOT COALESCE(u.must_change_pin, FALSE)) AS activated,
          COALESCE(SUM(o.total),0) AS total, COALESCE(SUM(o.paid),0) AS paid, COUNT(o.id)::int AS orders
        FROM users u
        LEFT JOIN LATERAL (
@@ -564,6 +566,52 @@ router.post('/clients', async (req: AuthRequest, res: Response) => {
     const { rows: [c] } = await pool.query(`INSERT INTO users (portfolio_id, role, whatsapp, pin_hash, name, city, address, status) VALUES ($1,'client',$2,$3,$4,$5,$6,'Activo') RETURNING id, name, whatsapp, city, address, status`,
       [pf, tel, pinHash, String(name).trim(), city || null, address || null]);
     res.json(c);
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+
+
+/* ── Invitaciones de activación: la tienda envía por WhatsApp un enlace de un solo uso (vence en 48 h).
+   Sirve para clientes sin activar y también para restablecer el PIN de quien no tiene correo. ── */
+const INVITE_HOURS = 48;
+const inviteUrl = () => (process.env.APP_URL || 'https://app.tuliveshop.com').replace(/\/+$/, '');
+async function makeInvite(userId: string) {
+  const token = randomBytes(32).toString('base64url');
+  await pool.query(`UPDATE client_invites SET used_at=NOW() WHERE user_id=$1 AND used_at IS NULL`, [userId]);   // un solo enlace vigente por cliente
+  await pool.query(`INSERT INTO client_invites (user_id, token_hash, expires_at) VALUES ($1,$2, NOW() + ($3 || ' hours')::interval)`,
+    [userId, createHash('sha256').update(token).digest('hex'), String(INVITE_HOURS)]);
+  return inviteUrl() + '/activar.html?t=' + token;
+}
+const waNumber = (w: string) => { const d = String(w || '').replace(/\D/g, ''); return d.length === 10 ? '57' + d : d; };   // Colombia: 10 dígitos → +57
+const inviteMessage = (name: string, store: string, link: string) =>
+  `Hola ${String(name).split(' ')[0]} 👋 Activa tu cuenta de ${store} para ver tus pedidos y abonos: ${link}\n(El enlace vence en ${INVITE_HOURS} horas y solo sirve una vez.)`;
+
+router.post('/clients/invite-pending', async (req: AuthRequest, res: Response) => {
+  try {
+    const pf = pfOf(req);
+    const { rows: [st] } = await pool.query(`SELECT name FROM portfolios WHERE id=$1`, [pf]);
+    const { rows } = await pool.query(
+      `SELECT id, name, whatsapp FROM users WHERE role='client' AND portfolio_id=$1 AND status='Activo'
+         AND NULLIF(whatsapp,'') IS NOT NULL AND (pin_hash IS NULL OR COALESCE(must_change_pin, FALSE)) ORDER BY name LIMIT 500`, [pf]);
+    const out: any[] = [];
+    for (const c of rows) {
+      const wa = decrypt(String(c.whatsapp || ''));
+      const link = await makeInvite(c.id);
+      out.push({ id: c.id, name: c.name, whatsapp: wa, link, wa_url: 'https://wa.me/' + waNumber(wa) + '?text=' + encodeURIComponent(inviteMessage(c.name, st?.name || 'tu tienda', link)) });
+    }
+    res.json({ hours: INVITE_HOURS, invites: out });
+  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+});
+router.post('/clients/:id/invite', async (req: AuthRequest, res: Response) => {
+  try {
+    const pf = pfOf(req);
+    const { rows: [c] } = await pool.query(`SELECT id, name, whatsapp FROM users WHERE id=$1 AND role='client' AND portfolio_id=$2`, [req.params.id, pf]);
+    if (!c) return res.status(404).json({ error: 'Cliente no encontrado' });
+    const wa = decrypt(String(c.whatsapp || ''));
+    if (String(wa).replace(/\D/g, '').length < 8) return res.status(400).json({ error: 'Este cliente no tiene un WhatsApp válido. Edítalo primero.' });
+    const { rows: [st] } = await pool.query(`SELECT name FROM portfolios WHERE id=$1`, [pf]);
+    const link = await makeInvite(c.id);
+    const message = inviteMessage(c.name, st?.name || 'tu tienda', link);
+    res.json({ name: c.name, whatsapp: wa, link, message, hours: INVITE_HOURS, wa_url: 'https://wa.me/' + waNumber(wa) + '?text=' + encodeURIComponent(message) });
   } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
 });
 

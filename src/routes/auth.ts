@@ -183,7 +183,7 @@ router.post('/reset/confirm', async (req: Request, res: Response) => {
 
 const COOKIE_OPTS = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict' as const, maxAge: 30 * 24 * 60 * 60 * 1000 };
 const digits = (v: any) => String(v ?? '').replace(/\D/g, '');
-const PIN_DEFAULT = '1234'; // PIN inicial de clientes que ya existen en una tienda y nunca han ingresado
+const PIN_DEFAULT = '1234'; // PIN heredado de la versión anterior: YA NO permite ingresar (solo se usa para detectar cuentas sin activar)
 
 /** Datos del cliente que ve el navegador */
 const clientView = (u: any, mustChange = false) => ({
@@ -204,8 +204,8 @@ router.get('/client/portfolios', async (_req: Request, res: Response) => {
 
 /* ── Cliente: login ──
    WhatsApp + PIN, sin elegir tienda: se entra a todas las tiendas donde ese WhatsApp ya tiene cuenta
-   con ese PIN. Si el cliente existe en una tienda pero nunca había ingresado, su PIN inicial es 1234
-   y la app lo obliga a crear uno nuevo. */
+   con ese PIN. Si la cuenta existe pero nunca fue activada, no hay PIN inicial: la tienda envía por WhatsApp
+   un enlace de activación (ver /activate). */
 router.post('/client/login', validate(clientLoginSchema), async (req: Request, res: Response) => {
   try {
     const { whatsapp, pin, portfolio_slug } = req.body;
@@ -215,20 +215,19 @@ router.post('/client/login', validate(clientLoginSchema), async (req: Request, r
        WHERE u.whatsapp=$1 AND u.role='client' AND u.status='Activo' ORDER BY p.name`, [tel]);
 
     const matches: any[] = [];
-    let hash1234: string | null = null;
+    let pending = false;   // hay cuenta, pero aún sin activar
     for (const u of rows) {
-      if (!u.pin_hash) {
-        // Nunca había ingresado: acepta 1234 y queda obligado a cambiarlo
-        if (String(pin) !== PIN_DEFAULT) continue;
-        hash1234 = hash1234 || await bcrypt.hash(PIN_DEFAULT, 10);
-        await pool.query(`UPDATE users SET pin_hash=$2, must_change_pin=TRUE WHERE id=$1`, [u.id, hash1234]);
-        u.pin_hash = hash1234; u.must_change_pin = true;
-        matches.push(u);
-      } else if (await bcrypt.compare(String(pin), u.pin_hash)) {
-        matches.push(u);
-      }
+      // Sin PIN, o con el PIN inicial 1234 de la versión anterior: la cuenta NO está activada.
+      // Ya no se entra con 1234: la tienda envía un enlace de activación por WhatsApp.
+      if (!u.pin_hash || (u.must_change_pin && await bcrypt.compare('1234', u.pin_hash))) { pending = true; continue; }
+      if (await bcrypt.compare(String(pin), u.pin_hash)) matches.push(u);
     }
-    if (!matches.length) return res.status(401).json({ error: 'WhatsApp o PIN incorrectos' });
+    if (!matches.length) {
+      if (pending && rows.every((u: any) => !u.pin_hash || u.must_change_pin)) {
+        return res.status(401).json({ code: 'NOT_ACTIVATED', error: 'Tu cuenta aún no está activada. Pídele a tu tienda tu enlace de activación por WhatsApp.' });
+      }
+      return res.status(401).json({ error: 'WhatsApp o PIN incorrectos' });
+    }
     // Tiendas ocultas: no se entra a ellas. Solo se avisa después de verificar el PIN (no revela cuentas a extraños)
     const visible = matches.filter(u => !u.p_hidden);
     if (!visible.length) return res.status(403).json({ error: 'Tu tienda no está disponible por ahora. Comunícate con la tienda.' });
@@ -264,7 +263,7 @@ router.post('/client/register', validate(clientRegisterSchema), async (req: Requ
     if (stores.length !== slugs.length) return res.status(404).json({ error: 'Alguna de las tiendas elegidas no existe' });
 
     const { rows: [dup] } = await db.query(`SELECT 1 AS x FROM users WHERE whatsapp=$1 AND role='client' LIMIT 1`, [tel]);
-    if (dup) return res.status(409).json({ error: 'Este WhatsApp ya tiene cuenta. Inicia sesión; si nunca has ingresado, tu PIN inicial es 1234. Si lo olvidaste, usa "¿Olvidaste tu PIN?".' });
+    if (dup) return res.status(409).json({ error: 'Este WhatsApp ya tiene cuenta. Inicia sesión. Si aún no la has activado, pídele a tu tienda tu enlace de activación; si olvidaste tu PIN, usa «¿Olvidaste tu PIN?».' });
 
     const pinHash = await bcrypt.hash(String(pin), 10);
     const em = String(email).toLowerCase().trim();
@@ -299,6 +298,51 @@ router.post('/client/register', validate(clientRegisterSchema), async (req: Requ
     }
     console.error(e);
     res.status(500).json({ error: 'Error del servidor' });
+  } finally { db.release(); }
+});
+
+/* ── Cliente: activar cuenta con el enlace que le envía su tienda por WhatsApp ──
+   El enlace prueba que el WhatsApp es suyo. Al activar: crea su PIN, deja su correo (para recuperar acceso)
+   y puede corregir sus datos. Se actualiza la MISMA cuenta (pedidos y abonos se conservan). */
+router.get('/activate/check', async (req: Request, res: Response) => {
+  try {
+    const { rows: [r] } = await pool.query(
+      `SELECT u.name, u.whatsapp, u.email, u.city, u.address, p.name AS store
+         FROM client_invites i JOIN users u ON u.id=i.user_id JOIN portfolios p ON p.id=u.portfolio_id
+        WHERE i.token_hash=$1 AND i.used_at IS NULL AND i.expires_at > NOW()`, [sha(String(req.query.t || ''))]);
+    if (!r) return res.status(400).json({ error: 'Este enlace no es válido o ya venció. Pídele a tu tienda uno nuevo.' });
+    res.json({ ok: true, name: r.name, whatsapp: r.whatsapp, email: r.email || '', city: r.city || '', address: r.address || '', store: r.store });
+  } catch (e: any) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
+});
+
+router.post('/activate/confirm', async (req: Request, res: Response) => {
+  const db = await pool.connect();
+  try {
+    const token = String(req.body.token || ''), pin = String(req.body.pin || '');
+    const email = String(req.body.email || '').toLowerCase().trim();
+    const name = String(req.body.name || '').trim().slice(0, 120), city = String(req.body.city || '').trim().slice(0, 80), address = String(req.body.address || '').trim().slice(0, 200);
+    if (!/^\d{6,8}$/.test(pin)) return res.status(400).json({ error: 'El PIN debe tener de 6 a 8 dígitos (solo números)' });
+    if (weakPin(pin)) return res.status(400).json({ error: 'Ese PIN es muy fácil de adivinar. Elige otro (evita 123456 o 111111).' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) return res.status(400).json({ error: 'Escribe un correo válido: lo usarás para recuperar tu acceso.' });
+    if (!name) return res.status(400).json({ error: 'El nombre es obligatorio' });
+    const hash = await bcrypt.hash(pin, 10);
+    await db.query('BEGIN');
+    // Se consume el enlace de forma atómica (un solo uso)
+    const { rows: [inv] } = await db.query(
+      `UPDATE client_invites SET used_at=NOW() WHERE token_hash=$1 AND used_at IS NULL AND expires_at > NOW() RETURNING user_id`, [sha(token)]);
+    if (!inv) { await db.query('ROLLBACK'); return res.status(400).json({ error: 'Este enlace no es válido o ya venció. Pídele a tu tienda uno nuevo.' }); }
+    const { rows: [me] } = await db.query(`SELECT id, whatsapp FROM users WHERE id=$1 AND role='client'`, [inv.user_id]);
+    if (!me) { await db.query('ROLLBACK'); return res.status(400).json({ error: 'Cuenta no encontrada. Pídele a tu tienda un enlace nuevo.' }); }
+    // PIN y correo valen para todas las tiendas donde ese WhatsApp tiene cuenta; los datos personales, para todas también
+    await db.query(`UPDATE users SET pin_hash=$2, must_change_pin=FALSE, email=$3, name=$4, city=NULLIF($5,''), address=NULLIF($6,'') WHERE whatsapp=$1 AND role='client'`,
+      [me.whatsapp, hash, email, name, city, address]);
+    await db.query(`UPDATE client_invites SET used_at=COALESCE(used_at,NOW()) WHERE user_id IN (SELECT id FROM users WHERE whatsapp=$1 AND role='client')`, [me.whatsapp]);
+    await db.query('COMMIT');
+    res.json({ ok: true });
+  } catch (e: any) {
+    try { await db.query('ROLLBACK'); } catch { /* sin transacción abierta */ }
+    if (e.code === '23505') return res.status(409).json({ error: 'Ese correo ya está en uso por otra cuenta. Usa otro correo.' });
+    console.error(e); res.status(500).json({ error: 'Error del servidor' });
   } finally { db.release(); }
 });
 

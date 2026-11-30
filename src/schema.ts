@@ -98,4 +98,31 @@ export async function ensureSchema() {
     )`);
   await pool.query(`CREATE INDEX IF NOT EXISTS client_invites_user_idx ON client_invites (user_id)`);
   await pool.query(`DELETE FROM client_invites WHERE created_at < NOW() - INTERVAL '30 days'`);
+  // Código para el live: 6 caracteres alfanuméricos (3 letras + 3 dígitos, sin 0/O/1/I/L), único por tienda.
+  // Se asigna solo en cualquier INSERT de productos (trigger) y se rellena para los productos existentes.
+  await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS live_code TEXT`);
+  await pool.query(`
+    CREATE OR REPLACE FUNCTION gen_live_code(pf UUID) RETURNS TEXT AS $f$
+    DECLARE l TEXT := 'ABCDEFGHJKMNPQRSTUVWXYZ'; d TEXT := '23456789'; c TEXT; i INT;
+    BEGIN
+      LOOP
+        c := '';
+        FOR i IN 1..3 LOOP c := c || substr(l, 1 + floor(random() * length(l))::int, 1); END LOOP;
+        FOR i IN 1..3 LOOP c := c || substr(d, 1 + floor(random() * length(d))::int, 1); END LOOP;
+        IF NOT EXISTS (SELECT 1 FROM products WHERE portfolio_id = pf AND live_code = c) THEN RETURN c; END IF;
+      END LOOP;
+    END $f$ LANGUAGE plpgsql`);
+  await pool.query(`
+    CREATE OR REPLACE FUNCTION products_set_live_code() RETURNS trigger AS $f$
+    BEGIN
+      IF NEW.live_code IS NULL OR NEW.live_code = '' THEN NEW.live_code := gen_live_code(NEW.portfolio_id); END IF;
+      RETURN NEW;
+    END $f$ LANGUAGE plpgsql`);
+  await pool.query(`DROP TRIGGER IF EXISTS products_live_code_trg ON products`);
+  await pool.query(`CREATE TRIGGER products_live_code_trg BEFORE INSERT ON products FOR EACH ROW EXECUTE FUNCTION products_set_live_code()`);
+  await pool.query(`DO $b$ DECLARE r RECORD; BEGIN
+    FOR r IN SELECT id, portfolio_id FROM products WHERE live_code IS NULL OR live_code = '' LOOP
+      UPDATE products SET live_code = gen_live_code(r.portfolio_id) WHERE id = r.id;
+    END LOOP; END $b$`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS products_live_code_uq ON products (portfolio_id, live_code)`);
 }

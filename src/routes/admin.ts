@@ -144,7 +144,7 @@ router.get('/overview', async (req: AuthRequest, res: Response) => {
        WHERE o.portfolio_id = $1 AND o.status NOT IN ('canceled','expired') AND t.total > COALESCE(pa.paid,0)`, [pf]);
     const aging = [{ label: '0-7 días', v: 0 }, { label: '8-15 días', v: 0 }, { label: '16-30 días', v: 0 }, { label: 'Más de 30 días', v: 0 }];
     let porCobrar = 0;
-    const debts = open.map(o => ({ order_number: o.order_number, client_name: o.client_name, status: o.status, age: o.age, balance: o.total - o.paid }));
+    const debts = open.map(o => ({ id: o.id, order_number: o.order_number, client_name: o.client_name, status: o.status, age: o.age, balance: o.total - o.paid }));
     debts.forEach(d => { porCobrar += d.balance; aging[d.age <= 7 ? 0 : d.age <= 15 ? 1 : d.age <= 30 ? 2 : 3]!.v += d.balance; });
     debts.sort((a, b) => b.balance - a.balance);
 
@@ -165,7 +165,7 @@ router.get('/overview', async (req: AuthRequest, res: Response) => {
       byCategory: [...catMap].map(([label, value]) => ({ label, value })),
       topProducts: topBy(cur.lines, 'producto', 'producto', 8),
       topClients: topBy(cur.lines.filter(r => r.client_id), 'client_id', 'client_name', 8),
-      aging, debts: debts.slice(0, 8),
+      aging, debts: debts.slice(0, 8), debtsAll: debts.slice(0, 500),
       alerts: { reportesPendientes: rep!.n, porEnviar: lg!.por_enviar, porVencer: ex!.n, stockBajo, agotados },
     });
   } catch (e: any) { console.error('Overview error:', e); res.status(500).json({ error: 'Error del servidor: ' + e.message }); }

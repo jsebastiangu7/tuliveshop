@@ -203,7 +203,7 @@ function ensureExtraUI() {
   <h2>Revisar archivo de inventario</h2>
   <p class="note">Nada se guarda hasta confirmar. En <b>existentes</b> la cantidad se suma al stock y se actualizan costo/envío/categoría/fecha; en <b>nuevos</b> define el stock inicial.</p>
   <div id="impSummary" class="note" style="margin:8px 0"></div>
-  <div class="tablewrap" style="max-height:52vh"><table class="adm imp-table"><thead><tr><th>Estado</th><th>Producto</th><th>Código</th><th>Categoría</th><th>Costo</th><th>Envío</th><th>Cant.</th><th>Precio</th><th>Fecha compra</th><th>Avisos</th></tr></thead><tbody id="impBody"></tbody></table></div>
+  <div class="tablewrap" style="max-height:52vh"><table class="adm imp-table"><thead><tr><th>Estado</th><th>Producto</th><th>Barcode</th><th>Categoría</th><th>Costo</th><th>Envío</th><th>Cant.</th><th>Precio</th><th>Fecha compra</th><th>Avisos</th></tr></thead><tbody id="impBody"></tbody></table></div>
   <div class="modal-actions"><button class="btn" onclick="closeInvImport()">Cerrar</button><button class="btn" onclick="closeInvImport()">Cancelar</button><button class="btn primary" id="impSaveBtn" onclick="confirmInventoryImport()">Guardar</button></div>
 </div></div>`);
   }
@@ -242,14 +242,14 @@ function exportShipmentsExcel() {
 }
 function exportInventoryExcel() {
   downloadExcel('Inventario_' + today() + '.xlsx', 'Inventario', PRODUCTS.map(p => ({
-    Producto: p.name, 'Código de barras': p.code || '', 'Categoría': p.category || '', Costo: Number(p.cost) || 0,
+    'Código': p.live_code || '', Producto: p.name, Barcode: p.code || '', 'Categoría': p.category || '', Costo: Number(p.cost) || 0,
     'Envío': Number(p.shipping_cost) || 0, Stock: p.stock, Disponible: p.available, Estado: p.status,
     'Precio venta': Number(p.price) || 0,
     'Margen %': p.price > 0 ? Number((((Number(p.price) - Number(p.cost) - Number(p.shipping_cost)) / Number(p.price)) * 100).toFixed(1)) : 0,
     'Fecha compra': p.purchase_date || '',
   })));
 }
-const IMPORT_COLS = ['Producto', 'Código de barras', 'Categoría', 'Costo', 'Envío', 'Cantidad', 'Precio venta', 'Fecha compra'];
+const IMPORT_COLS = ['Producto', 'Barcode', 'Categoría', 'Costo', 'Envío', 'Cantidad', 'Precio venta', 'Fecha compra'];
 function downloadInventoryTemplate() {
   if (!window.XLSX) { toast('⚠ La librería de Excel aún carga; intenta en unos segundos'); return; }
   const ws = XLSX.utils.aoa_to_sheet([IMPORT_COLS, ['Lapicero gel azul', '7701234567890', 'ESCRITURA', 1200, 100, 24, 3500, today()]]);
@@ -260,7 +260,7 @@ function downloadInventoryTemplate() {
 
 /* ---------- Cargar inventario con plantilla (vista previa editable) ---------- */
 const impNorm = t => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const IMP_ALIAS = { producto: 'nombre', nombre: 'nombre', codigodebarras: 'codigo', codigo: 'codigo', codbarras: 'codigo', barras: 'codigo', categoria: 'categoria', costo: 'costo', envio: 'envio', cantidad: 'cantidad', cant: 'cantidad', precioventa: 'precio', precio: 'precio', fechacompra: 'fecha', fecha: 'fecha' };
+const IMP_ALIAS = { producto: 'nombre', nombre: 'nombre', codigodebarras: 'codigo', barcode: 'codigo', codbarras: 'codigo', barras: 'codigo', codigo: 'codigolive', categoria: 'categoria', costo: 'costo', envio: 'envio', cantidad: 'cantidad', cant: 'cantidad', precioventa: 'precio', precio: 'precio', fechacompra: 'fecha', fecha: 'fecha' };
 function impNum(v) {
   if (v == null || v === '') return { empty: true, n: 0 };
   if (typeof v === 'number') return isFinite(v) ? { n: v } : { bad: true };
@@ -993,14 +993,19 @@ async function resolveReport(id, decision) {
 
 /* ---------- Inventario ---------- */
 async function loadInventory() { await fetchCaches(); renderInventory(); }
+function genLiveCode() {   // misma regla que el servidor: 3 letras + 3 dígitos, sin 0/O/1/I/L
+  const L = 'ABCDEFGHJKMNPQRSTUVWXYZ', D = '23456789', r = s => s[Math.floor(Math.random() * s.length)];
+  let c; do { c = r(L) + r(L) + r(L) + r(D) + r(D) + r(D); } while (PRODUCTS.some(p => p.live_code === c && p.id !== $('pId').value));
+  $('pLive').value = c;
+}
 function renderInventory() {
   const q = ($('invSearch') ? $('invSearch').value : '').toLowerCase(), f = $('invFilter') ? $('invFilter').value : '';
-  const list = PRODUCTS.filter(p => (!q || p.name.toLowerCase().includes(q) || String(p.code || '').includes(q)) && (!f || p.status === f));
-  put('invTable', '<div class="tablewrap"><table class="adm"><thead><tr><th>Producto</th><th>Código</th><th>Categoría</th><th>Costo</th><th>Envío</th><th>Stock</th><th>Disponible</th><th>Estado</th><th>Precio</th><th>Margen</th><th>Fecha compra</th><th>Acciones</th></tr></thead><tbody>' +
+  const list = PRODUCTS.filter(p => (!q || p.name.toLowerCase().includes(q) || String(p.code || '').includes(q) || String(p.live_code || '').toLowerCase().includes(q)) && (!f || p.status === f));
+  put('invTable', '<div class="tablewrap"><table class="adm"><thead><tr><th>Código</th><th>Producto</th><th>Barcode</th><th>Categoría</th><th>Costo</th><th>Envío</th><th>Stock</th><th>Disponible</th><th>Estado</th><th>Precio</th><th>Margen</th><th>Fecha compra</th><th>Acciones</th></tr></thead><tbody>' +
     (list.length ? list.map(p => {
       const marg = p.price > 0 ? (((Number(p.price) - Number(p.cost) - Number(p.shipping_cost)) / Number(p.price)) * 100).toFixed(1) + '%' : '—';
-      return `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.code || '—')}</td><td>${esc(p.category || '—')}</td><td>${money(p.cost)}</td><td>${money(p.shipping_cost)}</td><td>${p.stock}</td><td>${p.available}</td><td>${pillStock(p.status)}</td><td>${money(p.price)}</td><td>${marg}</td><td data-sort="${esc(String(p.purchase_date || '').slice(0, 10))}">${esc(fmtDMY(p.purchase_date) || '—')}</td><td class="acts"><button class="btn" onclick="openBuyers('${p.id}')">Clientes</button><button class="btn" onclick="openStock('${p.id}')">+ Stock</button><button class="btn" onclick="openProduct('${p.id}')">Editar</button><button class="btn danger" onclick="delProduct('${p.id}')">Eliminar</button></td></tr>`;
-    }).join('') : '<tr><td colspan="12" class="empty">Sin productos.</td></tr>') + '</tbody></table></div>');
+      return `<tr><td><b class="livecode">${esc(p.live_code || '—')}</b></td><td><b>${esc(p.name)}</b></td><td>${esc(p.code || '—')}</td><td>${esc(p.category || '—')}</td><td>${money(p.cost)}</td><td>${money(p.shipping_cost)}</td><td>${p.stock}</td><td>${p.available}</td><td>${pillStock(p.status)}</td><td>${money(p.price)}</td><td>${marg}</td><td data-sort="${esc(String(p.purchase_date || '').slice(0, 10))}">${esc(fmtDMY(p.purchase_date) || '—')}</td><td class="acts"><button class="btn" onclick="openBuyers('${p.id}')">Clientes</button><button class="btn" onclick="openStock('${p.id}')">+ Stock</button><button class="btn" onclick="openProduct('${p.id}')">Editar</button><button class="btn danger" onclick="delProduct('${p.id}')">Eliminar</button></td></tr>`;
+    }).join('') : '<tr><td colspan="13" class="empty">Sin productos.</td></tr>') + '</tbody></table></div>');
 }
 // ---- Foto del producto (se sube directo a media.tuliveshop.com con un permiso firmado por la app) ----
 let PIMG = '';
@@ -1054,6 +1059,7 @@ function openProduct(id) {
   $('pId').value = p ? p.id : '';
   $('pName').value = p ? p.name : '';
   $('pCode').value = p ? (p.code || '') : '';
+  $('pLive').value = p ? (p.live_code || '') : ''; $('pLive').placeholder = p ? '' : 'Se asigna sola';
   $('pCat').innerHTML = '<option value="">Sin categoría</option>' + CATS.map(c => `<option value="${c.id}" ${p && p.category_id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
   $('pDate').value = p ? String(p.purchase_date || '').slice(0, 10) : today();
   $('pCost').value = p ? p.cost : 0; $('pShip').value = p ? p.shipping_cost : 0; $('pPrice').value = p ? p.price : 0;
@@ -1062,7 +1068,7 @@ function openProduct(id) {
 }
 async function saveProduct() {
   const body = {
-    name: $('pName').value.trim(), code: $('pCode').value.trim(), category_id: $('pCat').value || null,
+    name: $('pName').value.trim(), code: $('pCode').value.trim(), live_code: $('pLive').value.trim().toUpperCase(), category_id: $('pCat').value || null,
     cost: Number($('pCost').value) || 0, shipping_cost: Number($('pShip').value) || 0, price: Number($('pPrice').value) || 0,
     stock: Math.max(0, Math.floor(Number($('pStock').value) || 0)), min_stock: Math.max(0, Math.floor(Number($('pMin').value) || 0)),
     purchase_date: $('pDate').value || null, image_url: PIMG || '',
@@ -2482,7 +2488,7 @@ function vQtyCheck(row) {
 /* ---- Buscador: cualquier palabra contenida en el nombre, sin importar tildes, mayúsculas ni orden ---- */
 function vCatalog() {
   return [
-    ...PRODUCTS.map(p => ({ kind: 'p', id: p.id, name: p.name, price: Number(p.price) || 0, available: Number(p.available) || 0, code: p.code || '' })),
+    ...PRODUCTS.map(p => ({ kind: 'p', id: p.id, name: p.name, price: Number(p.price) || 0, available: Number(p.available) || 0, code: (p.code || '') + ' ' + (p.live_code || '') })),
     ...KITS.map(k => ({ kind: 'k', id: k.id, name: k.name, price: Number(k.price) || 0, available: Number(k.available) || 0, code: '' })),
   ];
 }
@@ -2559,7 +2565,7 @@ function vKey(e, row) {
   } else if (e.key === 'Enter') {
     e.preventDefault();
     const txt = row.querySelector('.vp').value.trim();
-    const byCode = txt && typeof findByCode === 'function' ? findByCode(txt) : null;   // lector USB: el código escrito + Enter
+    const byCode = txt && typeof findByAnyCode === 'function' ? findByAnyCode(txt) : null;   // lector USB: el código escrito + Enter
     if (byCode && !row._sel) return vPick(row, vCatalog().find(x => x.kind === 'p' && x.id === byCode.id));
     if (open && VMATCH.length && VHL >= 0) return vPick(row, VMATCH[VHL]);   // 1.er Enter: solo selecciona
     if (row._sel) return vRowEnter(row);                                      // 2.º Enter: siguiente fila
@@ -2916,6 +2922,7 @@ async function saveWallet() {
 /* ---------- Código de barras: inventario, pedido y venta ---------- */
 const norm = c => String(c || '').trim().toLowerCase();
 const findByCode = c => PRODUCTS.find(p => p.code && norm(p.code) === norm(c));
+const findByAnyCode = c => findByCode(c) || PRODUCTS.find(p => p.live_code && norm(p.live_code) === norm(c));   // venta y pedido también aceptan el código del live
 
 // Inventario: producto existente → sumar stock; código nuevo → formulario de producto con el código ya escrito
 function inventoryCode(code) {
@@ -2934,7 +2941,7 @@ function scanIntoField(id) { Scanner.open({ title: 'Escanear código', onCode: c
 
 // Pedido: cada lectura suma 1 unidad del producto
 async function omAddScanned(code) {
-  const p = findByCode(code);
+  const p = findByAnyCode(code);
   if (!p) return '⚠ Código no registrado: ' + code;
   try {
     await api('/api/admin/orders/' + curOrderId + '/items', { method: 'POST', body: { product_id: p.id, quantity: 1 } });
@@ -2970,5 +2977,5 @@ function ventaAddProduct(p) {
   }
   return '✔ ' + p.name + ' agregado';
 }
-function ventaScanCode(code) { const p = findByCode(code); return p ? ventaAddProduct(p) : '⚠ Código no registrado: ' + code; }
+function ventaScanCode(code) { const p = findByAnyCode(code); return p ? ventaAddProduct(p) : '⚠ Código no registrado: ' + code; }
 function ventaScanCam() { Scanner.open({ title: 'Agregar a la venta', continuous: true, onCode: ventaScanCode }); }

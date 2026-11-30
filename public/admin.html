@@ -742,7 +742,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   </div>
   <div class="fgrid">
     <div class="field"><label>Nombre</label><input id="pName"></div>
-    <div class="field"><label>Código de barras</label><div style="display:flex;gap:6px"><input id="pCode" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter'){event.preventDefault()}"><button type="button" class="btn" onclick="scanIntoField('pCode')" title="Escanear con la cámara">📷</button></div></div>
+    <div class="field"><label>Código (para el live: 6 letras/números)</label><div style="display:flex;gap:6px"><input id="pLive" maxlength="6" style="flex:1;min-width:0;text-transform:uppercase;letter-spacing:.12em;font-weight:700" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault()}"><button type="button" class="btn" onclick="genLiveCode()" title="Generar otro código">🎲</button></div></div>
+    <div class="field"><label>Barcode (código de barras)</label><div style="display:flex;gap:6px"><input id="pCode" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter'){event.preventDefault()}"><button type="button" class="btn" onclick="scanIntoField('pCode')" title="Escanear con la cámara">📷</button></div></div>
     <div class="field"><label>Categoría</label><select id="pCat"></select></div>
     <div class="field"><label>Fecha de compra</label><input id="pDate" type="date"></div>
     <div class="field"><label>Costo</label><input id="pCost" type="number" min="0"></div>
@@ -867,7 +868,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <h2>Revisar archivo de inventario</h2>
   <p class="note">Nada se guarda hasta confirmar. En <b>existentes</b> la cantidad se suma al stock y se actualizan costo/envío/categoría/fecha; en <b>nuevos</b> define el stock inicial.</p>
   <div id="impSummary" class="note" style="margin:8px 0"></div>
-  <div class="tablewrap" style="max-height:52vh"><table class="adm"><thead><tr><th>Estado</th><th>Producto</th><th>Código</th><th>Categoría</th><th>Costo</th><th>Envío</th><th>Cant.</th><th>Precio</th><th>Fecha compra</th><th>Avisos</th></tr></thead><tbody id="impBody"></tbody></table></div>
+  <div class="tablewrap" style="max-height:52vh"><table class="adm"><thead><tr><th>Estado</th><th>Producto</th><th>Barcode</th><th>Categoría</th><th>Costo</th><th>Envío</th><th>Cant.</th><th>Precio</th><th>Fecha compra</th><th>Avisos</th></tr></thead><tbody id="impBody"></tbody></table></div>
   <div class="modal-actions"><button class="btn" onclick="closeInvImport()">Cerrar</button><button class="btn" onclick="closeInvImport()">Cancelar</button><button class="btn primary" id="impSaveBtn" onclick="confirmInventoryImport()">Guardar</button></div>
 </div></div>
 
@@ -897,7 +898,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <script src="/legal-docs.js?v=2"></script>
 <script src="/wallets.js?v=1"></script>
 <script src="/scanner.js?v=1"></script>
-<script src="/admin.js?v=30"></script>
+<script src="/admin.js?v=31"></script>
 <script src="/finance.js?v=1"></script>
 <script>
 // Toggle de tema

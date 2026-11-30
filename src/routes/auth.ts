@@ -6,7 +6,8 @@ import nodemailer from 'nodemailer';
 import { pool } from '../db.js';
 import { validate } from '../middleware/validate.js';
 import { adminLoginSchema, clientLoginSchema, clientRegisterSchema } from '../validations/auth.js';
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import rateLimit from 'express-rate-limit';
 
 const router = Router();
 
@@ -84,22 +85,96 @@ router.post('/admin/change-password', async (req: Request, res: Response) => {
   } catch (e: any) { res.status(401).json({ error: e.message || 'No autenticado' }); }
 });
 
-/* ── Admin: olvidé contraseña ── */
-router.post('/admin/forgot-password', async (req: Request, res: Response) => {
+/* ═══════════ Recuperación de acceso por enlace de un solo uso ═══════════
+   - La contraseña/PIN actual NO se toca hasta que el dueño abre el enlace y crea uno nuevo
+     (así nadie puede bloquear una cuenta ajena solo conociendo su correo).
+   - El token se guarda solo como hash, vence a los 30 min y se puede usar una sola vez.
+   - Máximo 3 solicitudes por hora por destino (correo/WhatsApp) y 6 por hora por IP.          */
+const RESET_MINUTES = 30;
+const sha = (v: string) => createHash('sha256').update(v).digest('hex');
+const appUrl = () => (process.env.APP_URL || 'https://app.tuliveshop.com').replace(/\/+$/, '');   // fijo: no se confía en el header Host
+const resetIpLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, max: 6, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Demasiadas solicitudes de recuperación. Intenta de nuevo en una hora.' },
+});
+const OK_RESET = { ok: true, message: 'Si los datos coinciden, enviaremos un enlace a tu correo. Vence en 30 minutos; revisa también el spam.' };
+
+/** Crea el token y envía el enlace. Devuelve false si el destino superó el límite por hora. */
+async function sendResetLink(kind: 'admin' | 'client', target: string, userIds: string[], to: string, ip: string, subject: string, intro: string) {
+  const { rows: [c] } = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM password_resets WHERE kind=$1 AND target=$2 AND created_at > NOW() - INTERVAL '1 hour'`, [kind, target]);
+  if (c.n >= 3) return false;
+  const token = randomBytes(32).toString('base64url');
+  const { rows: [row] } = await pool.query(
+    `INSERT INTO password_resets (kind, target, user_ids, token_hash, expires_at, ip) VALUES ($1,$2,$3,$4, NOW() + ($5 || ' minutes')::interval, $6) RETURNING id`,
+    [kind, target, userIds, sha(token), String(RESET_MINUTES), ip]);
+  const link = `${appUrl()}/reset.html?k=${kind}&t=${token}`;
   try {
-    const email = String(req.body.email || '').toLowerCase().trim();
-    const { rows: [user] } = await pool.query(
-      `SELECT * FROM users WHERE email=$1 AND role IN ('admin','super_admin')`, [email]);
-    
-    if (user && user.email) {
-      const temp = 'Tk' + randomBytes(6).toString('base64url') + randomInt(10, 100);
-      await sendMail(user.email, 'Tu Live Shop · Contraseña temporal',
-        `<p>Tu contraseña temporal es: <b>${temp}</b></p><p>Ingresa al panel y cámbiala cuando se te solicite.</p>`);
-      await pool.query(`UPDATE users SET password_hash=$2, must_change_password=TRUE WHERE id=$1`,
-        [user.id, await bcrypt.hash(temp, 10)]);
+    await sendMail(to, subject,
+      `<p>${intro}</p><p><a href="${link}" style="display:inline-block;padding:12px 20px;background:#1F5FE0;color:#fff;border-radius:10px;text-decoration:none;font-weight:700">Crear nueva clave</a></p>` +
+      `<p>Si el botón no abre, copia este enlace en tu navegador:<br>${link}</p>` +
+      `<p>El enlace vence en ${RESET_MINUTES} minutos y solo sirve una vez. Si no lo pediste tú, ignora este mensaje: tu clave actual sigue funcionando.</p>`);
+  } catch (e) {
+    await pool.query(`DELETE FROM password_resets WHERE id=$1`, [row.id]).catch(() => {});
+    throw e;
+  }
+  return true;
+}
+
+/* ── Admin: olvidé contraseña ── */
+router.post('/admin/forgot-password', resetIpLimiter, async (req: Request, res: Response) => {
+  try {
+    if (!mailer()) {   // error de configuración: no depende del usuario, así que no revela nada
+      console.error('[forgot-password] SMTP sin configurar (SMTP_HOST/SMTP_USER/SMTP_PASS)');
+      return res.status(503).json({ error: 'El envío de correos no está disponible en este momento. Contacta a soporte.' });
     }
-    res.json({ ok: true, message: 'Si el correo existe, enviaremos una contraseña temporal.' });
+    const email = String(req.body.email || '').toLowerCase().trim();
+    if (!email) return res.json(OK_RESET);
+    const { rows: [user] } = await pool.query(
+      `SELECT id, email FROM users WHERE LOWER(email)=$1 AND role IN ('admin','super_admin') AND COALESCE(status,'Activo')='Activo' LIMIT 1`, [email]);
+    if (user) {
+      try {
+        await sendResetLink('admin', email, [user.id], user.email, req.ip || '', 'Tu Live Shop · Restablecer contraseña',
+          'Recibimos una solicitud para restablecer la contraseña de tu panel de Tu Live Shop.');
+      } catch (e: any) { console.error('[forgot-password] no se pudo enviar el correo:', e.message); }
+    }
+    res.json(OK_RESET);
   } catch (e: any) { console.error(e); res.status(500).json({ error: 'No se pudo procesar la solicitud' }); }
+});
+
+/* ── Enlace: validar (la página muestra "vencido" antes de pedir la clave nueva) ── */
+router.get('/reset/check', async (req: Request, res: Response) => {
+  try {
+    const { rows: [r] } = await pool.query(
+      `SELECT kind FROM password_resets WHERE token_hash=$1 AND used_at IS NULL AND expires_at > NOW()`, [sha(String(req.query.t || ''))]);
+    if (!r || (req.query.k && r.kind !== req.query.k)) return res.status(400).json({ error: 'Este enlace no es válido o ya venció. Pide uno nuevo.' });
+    res.json({ ok: true, kind: r.kind });
+  } catch (e: any) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
+});
+
+/* ── Enlace: fijar la clave nueva (admin) o el PIN nuevo (cliente) ── */
+router.post('/reset/confirm', async (req: Request, res: Response) => {
+  try {
+    const secret = String(req.body.secret || '');
+    const { rows: [peek] } = await pool.query(
+      `SELECT kind FROM password_resets WHERE token_hash=$1 AND used_at IS NULL AND expires_at > NOW()`, [sha(String(req.body.token || ''))]);
+    if (!peek) return res.status(400).json({ error: 'Este enlace no es válido o ya venció. Pide uno nuevo.' });
+    if (peek.kind === 'admin') {
+      if (secret.length < 8) return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
+    } else {
+      if (!/^\d{6,8}$/.test(secret)) return res.status(400).json({ error: 'El PIN debe tener de 6 a 8 dígitos (solo números)' });
+      if (weakPin(secret)) return res.status(400).json({ error: 'Ese PIN es muy fácil de adivinar. Elige otro (evita 123456 o 111111).' });
+    }
+    // Se consume el token de forma atómica: si dos personas lo envían a la vez, solo una gana
+    const { rows: [r] } = await pool.query(
+      `UPDATE password_resets SET used_at=NOW() WHERE token_hash=$1 AND used_at IS NULL AND expires_at > NOW() RETURNING kind, target, user_ids`, [sha(String(req.body.token || ''))]);
+    if (!r) return res.status(400).json({ error: 'Este enlace no es válido o ya venció. Pide uno nuevo.' });
+    const hash = await bcrypt.hash(secret, 10);
+    if (r.kind === 'admin') await pool.query(`UPDATE users SET password_hash=$2, must_change_password=FALSE WHERE id = ANY($1)`, [r.user_ids, hash]);
+    else await pool.query(`UPDATE users SET pin_hash=$2, must_change_pin=FALSE WHERE id = ANY($1)`, [r.user_ids, hash]);
+    await pool.query(`UPDATE password_resets SET used_at=NOW() WHERE kind=$1 AND target=$2 AND used_at IS NULL`, [r.kind, r.target]);   // invalida otros enlaces pendientes
+    res.json({ ok: true, kind: r.kind });
+  } catch (e: any) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
 
 /* ═══════════════ CLIENTES ═══════════════
@@ -332,26 +407,27 @@ router.post('/client/add-stores', async (req: Request, res: Response) => {
 });
 
 /* ── Cliente: olvidé mi PIN ──
-   WhatsApp + correo registrado → PIN temporal aleatorio SOLO al correo del dueño; al ingresar con él
-   la app obliga a crear uno nuevo. Aplica a todas sus tiendas que tengan ese correo. */
-router.post('/client/forgot-pin', async (req: Request, res: Response) => {
+   WhatsApp + correo registrado → enlace al correo del dueño para crear un PIN nuevo (todas sus tiendas con ese correo).
+   El PIN actual sigue funcionando hasta que se use el enlace. */
+router.post('/client/forgot-pin', resetIpLimiter, async (req: Request, res: Response) => {
   try {
+    if (!mailer()) {
+      console.error('[forgot-pin] SMTP sin configurar (SMTP_HOST/SMTP_USER/SMTP_PASS)');
+      return res.status(503).json({ error: 'El envío de correos no está disponible en este momento. Comunícate con tu tienda.' });
+    }
     const tel = digits(req.body.whatsapp);
     const em = String(req.body.email || '').toLowerCase().trim();
-    const ok = { ok: true, message: 'Si el WhatsApp y el correo coinciden, enviaremos un PIN temporal.' };
-    if (tel.length < 8 || !em) return res.json(ok);
-
+    if (tel.length < 8 || !em) return res.json(OK_RESET);
     const { rows } = await pool.query(
       `SELECT id, email FROM users WHERE whatsapp=$1 AND role='client' AND status='Activo' AND LOWER(email)=$2`, [tel, em]);
     if (rows.length) {
-      const tempPin = String(randomInt(100000, 1000000));
-      await sendMail(rows[0].email, 'Tu Live Shop · PIN temporal',
-        `<p>Tu PIN temporal es: <b>${tempPin}</b></p><p>Ingresa con tu WhatsApp y este PIN; la app te pedirá crear uno nuevo de 6 a 8 dígitos.</p><p>Si no lo pediste tú, ignora este mensaje.</p>`);
-      const hash = await bcrypt.hash(tempPin, 10);
-      await pool.query(`UPDATE users SET pin_hash=$2, must_change_pin=TRUE WHERE id = ANY($1)`, [rows.map(r => r.id), hash]);
+      try {
+        await sendResetLink('client', tel, rows.map((r: any) => r.id), rows[0].email, req.ip || '', 'Tu Live Shop · Crear nuevo PIN',
+          'Recibimos una solicitud para crear un nuevo PIN de tu cuenta de cliente en Tu Live Shop.');
+      } catch (e: any) { console.error('[forgot-pin] no se pudo enviar el correo:', e.message); }
     }
-    res.json(ok);
-  } catch (e: any) { console.error(e); res.status(500).json({ error: 'No se pudo enviar el correo. Intenta más tarde.' }); }
+    res.json(OK_RESET);
+  } catch (e: any) { console.error(e); res.status(500).json({ error: 'No se pudo procesar la solicitud. Intenta más tarde.' }); }
 });
 
 /* ── Cerrar sesión: borra la cookie (el JS no puede, es httpOnly) ── */

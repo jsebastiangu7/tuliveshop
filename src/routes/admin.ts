@@ -231,8 +231,8 @@ router.get('/export-data', async (req: AuthRequest, res: Response) => {
     }
     if (want.has('inventario')) {
       const avail = await availabilityMap(pf);
-      const { rows } = await pool.query(`SELECT p.id, p.name, p.code, c.name AS categoria, p.cost::float AS cost, p.shipping_cost::float AS ship, p.price::float AS price, p.stock::int AS stock, p.min_stock::int AS min_stock, p.purchase_date::text AS fecha FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.portfolio_id=$1 ORDER BY p.name`, [pf]);
-      out.inventario = rows.map(p => { const a = avail.get(p.id) ?? 0; return { Producto: p.name, Código: p.code || '', Categoría: p.categoria || '', Costo: p.cost, 'Costo envío': p.ship, 'Precio venta': p.price, Stock: p.stock, Disponible: a, 'Stock mínimo': p.min_stock, Estado: stockStatus(a, p.min_stock), 'Valor a costo': a * (p.cost || 0), 'Fecha de compra': p.fecha || '' }; });
+      const { rows } = await pool.query(`SELECT p.id, p.name, p.code, p.live_code, c.name AS categoria, p.cost::float AS cost, p.shipping_cost::float AS ship, p.price::float AS price, p.stock::int AS stock, p.min_stock::int AS min_stock, p.purchase_date::text AS fecha FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.portfolio_id=$1 ORDER BY p.name`, [pf]);
+      out.inventario = rows.map(p => { const a = avail.get(p.id) ?? 0; return { Código: p.live_code || '', Producto: p.name, Barcode: p.code || '', Categoría: p.categoria || '', Costo: p.cost, 'Costo envío': p.ship, 'Precio venta': p.price, Stock: p.stock, Disponible: a, 'Stock mínimo': p.min_stock, Estado: stockStatus(a, p.min_stock), 'Valor a costo': a * (p.cost || 0), 'Fecha de compra': p.fecha || '' }; });
     }
     if (want.has('logistica')) {
       const { rows } = await pool.query(
@@ -341,6 +341,16 @@ router.post('/products/image-token', (req: AuthRequest, res: Response) => {
   res.json({ upload_url: process.env.MEDIA_UPLOAD_URL, token: signMediaToken(pfOf(req)), base_url: mediaBase(), max_bytes: 600 * 1024 });
 });
 
+/** Código para el live: 6 caracteres A-Z/0-9, en mayúsculas. Devuelve null si viene vacío; { error } si es inválido o repetido. */
+async function cleanLiveCode(raw: any, pf: string, exceptId?: string): Promise<{ code: string | null; error?: string }> {
+  const c = String(raw ?? '').trim().toUpperCase();
+  if (!c) return { code: null };
+  if (!/^[A-Z0-9]{6}$/.test(c)) return { code: null, error: 'El código del live debe tener exactamente 6 letras o números (sin espacios ni símbolos)' };
+  const { rows: [d] } = await pool.query(`SELECT id FROM products WHERE portfolio_id=$1 AND live_code=$2 AND ($3::uuid IS NULL OR id <> $3)`, [pf, c, exceptId || null]);
+  if (d) return { code: null, error: 'Ese código del live ya lo tiene otro producto' };
+  return { code: c };
+}
+
 router.post('/products', async (req: AuthRequest, res: Response) => {
   try {
     const pf = pfOf(req);
@@ -354,14 +364,16 @@ router.post('/products', async (req: AuthRequest, res: Response) => {
       const { rows: [dc] } = await pool.query(`SELECT id FROM products WHERE portfolio_id=$1 AND code=$2`, [pf, String(code).trim()]);
       if (dc) return res.status(400).json({ error: 'Ese código ya pertenece a otro producto' });
     }
-    const { rows: [p] } = await pool.query(`INSERT INTO products (portfolio_id, category_id, name, code, cost, shipping_cost, price, stock, min_stock, purchase_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [pf, category_id || null, String(name).trim(), code ? String(code).trim() : null, Number(cost) || 0, Number(shipping_cost) || 0, Number(price) || 0, Math.max(0, Math.floor(Number(stock) || 0)), Math.max(0, Math.floor(Number(min_stock) || 0)), purchase_date || null]);
+    const lc = await cleanLiveCode(req.body.live_code, pf);
+    if (lc.error) return res.status(400).json({ error: lc.error });
+    const { rows: [p] } = await pool.query(`INSERT INTO products (portfolio_id, category_id, name, code, cost, shipping_cost, price, stock, min_stock, purchase_date, live_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [pf, category_id || null, String(name).trim(), code ? String(code).trim() : null, Number(cost) || 0, Number(shipping_cost) || 0, Number(price) || 0, Math.max(0, Math.floor(Number(stock) || 0)), Math.max(0, Math.floor(Number(min_stock) || 0)), purchase_date || null, lc.code]);
     if (img) { await pool.query(`UPDATE products SET image_url=$2 WHERE id=$1`, [p.id, img.url]); p.image_url = img.url; }
     res.json(p);
   } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
 });
 
-const PRODUCT_FIELDS = ['name', 'code', 'category_id', 'cost', 'shipping_cost', 'price', 'stock', 'min_stock', 'purchase_date'];
+const PRODUCT_FIELDS = ['name', 'code', 'live_code', 'category_id', 'cost', 'shipping_cost', 'price', 'stock', 'min_stock', 'purchase_date'];
 // Cambiar el precio NO toca order_items: cada línea de bolsita guarda el precio con que se agregó (activas, apartadas y pagadas quedan congeladas)
 router.put('/products/:id', async (req: AuthRequest, res: Response) => {
   try {
@@ -370,12 +382,14 @@ router.put('/products/:id', async (req: AuthRequest, res: Response) => {
     const { name, code, category_id, cost, shipping_cost, price, stock, min_stock, purchase_date } = filtered as any;
     const img = req.body.image_url !== undefined ? cleanImageUrl(req.body.image_url) : null;
     if (img && !img.ok) return res.status(400).json({ error: img.error });
+    const lc = await cleanLiveCode((filtered as any).live_code, pf, req.params.id);   // vacío = conserva el actual
+    if (lc.error) return res.status(400).json({ error: lc.error });
     if (code) {
       const { rows: [dc] } = await pool.query(`SELECT id FROM products WHERE portfolio_id=$1 AND code=$2 AND id <> $3`, [pf, String(code).trim(), req.params.id]);
       if (dc) return res.status(400).json({ error: 'Ese código ya pertenece a otro producto' });
     }
-    const { rows: [p] } = await pool.query(`UPDATE products SET name=$3, code=$4, category_id=$5, cost=$6, shipping_cost=$7, price=$8, stock=$9, min_stock=$10, purchase_date=$11 WHERE id=$1 AND portfolio_id=$2 RETURNING *`,
-      [req.params.id, pf, String(name || '').trim(), code ? String(code).trim() : null, category_id || null, Number(cost) || 0, Number(shipping_cost) || 0, Number(price) || 0, Math.max(0, Math.floor(Number(stock) || 0)), Math.max(0, Math.floor(Number(min_stock) || 0)), purchase_date || null]);
+    const { rows: [p] } = await pool.query(`UPDATE products SET name=$3, code=$4, category_id=$5, cost=$6, shipping_cost=$7, price=$8, stock=$9, min_stock=$10, purchase_date=$11, live_code=COALESCE($12, live_code) WHERE id=$1 AND portfolio_id=$2 RETURNING *`,
+      [req.params.id, pf, String(name || '').trim(), code ? String(code).trim() : null, category_id || null, Number(cost) || 0, Number(shipping_cost) || 0, Number(price) || 0, Math.max(0, Math.floor(Number(stock) || 0)), Math.max(0, Math.floor(Number(min_stock) || 0)), purchase_date || null, lc.code]);
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
     if (img) { await pool.query(`UPDATE products SET image_url=$3 WHERE id=$1 AND portfolio_id=$2`, [p.id, pf, img.url]); p.image_url = img.url; }
     res.json(p);
@@ -1271,7 +1285,7 @@ router.get('/backup-json', async (req: AuthRequest, res: Response) => {
     const [pfRow, cats, prods, kits, comps, clients, orders, items, pays, inv] = await Promise.all([
       pool.query(`SELECT name, order_prefix, order_start, order_digits FROM portfolios WHERE id=$1`, [pf]),
       pool.query(`SELECT name FROM categories WHERE portfolio_id=$1 ORDER BY name`, [pf]),
-      pool.query(`SELECT p.name, c.name AS categoria, p.code, p.cost::float AS cost, p.shipping_cost::float AS ship, p.price::float AS price, p.stock, p.min_stock,
+      pool.query(`SELECT p.name, c.name AS categoria, p.code, p.live_code, p.cost::float AS cost, p.shipping_cost::float AS ship, p.price::float AS price, p.stock, p.min_stock,
                          to_char(p.purchase_date::date, 'YYYY-MM-DD') AS fecha, p.image_url
                   FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.portfolio_id=$1 ORDER BY p.name`, [pf]),
       pool.query(`SELECT id, name, price::float AS price FROM kits WHERE portfolio_id=$1 ORDER BY name`, [pf]),
@@ -1296,7 +1310,7 @@ router.get('/backup-json', async (req: AuthRequest, res: Response) => {
       orderNumbering: { prefix: f.order_prefix, start: f.order_start, digits: f.order_digits },
       ...(invoiceConfig ? { invoiceConfig } : {}),
       categories: cats.rows.map((c: any) => c.name),
-      inventory: prods.rows.map((p: any) => ({ producto: p.name, categoria: p.categoria || '', codigo: p.code || '', costo: p.cost, envio: p.ship, precio: p.price, stock: p.stock, minimo: p.min_stock, fechaCompra: p.fecha || '', ...(p.image_url ? { imagen: p.image_url } : {}) })),
+      inventory: prods.rows.map((p: any) => ({ producto: p.name, categoria: p.categoria || '', codigo: p.code || '', codigoLive: p.live_code || '', costo: p.cost, envio: p.ship, precio: p.price, stock: p.stock, minimo: p.min_stock, fechaCompra: p.fecha || '', ...(p.image_url ? { imagen: p.image_url } : {}) })),
       kits: kits.rows.map((k: any) => ({ nombre: k.name, precioVenta: k.price, componentes: compByKit.get(k.id) || [] })),
       clients: clients.rows.map((c: any) => ({ nombre: c.name, telefono: decrypt(String(c.whatsapp || '')), tiktok: c.city || '', direccion: c.address || '', estado: c.status || 'Activo' })),
       orders: orders.rows.map((o: any) => ({ id: o.order_number, cliente: o.cliente || '', fecha: o.fecha, estado: BACKUP_STATUS[o.status] || 'Pendiente', notas: o.notes || '', lineas: linesByOrder.get(o.id) || [] })),
@@ -1331,8 +1345,8 @@ router.post('/import-json', async (req: AuthRequest, res: Response) => {
       const name = String(p.producto || '').trim(); if (!name) continue;
       const exist = await client.query(`SELECT id FROM products WHERE portfolio_id=$1 AND LOWER(name)=LOWER($2)`, [pf, name]);
       if (exist.rows.length) { prodIdByName.set(name, exist.rows[0].id); continue; }
-      const r = await client.query(`INSERT INTO products (portfolio_id, category_id, name, code, cost, shipping_cost, price, stock, min_stock, purchase_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-        [pf, await catId(p.categoria), name, p.codigo ? String(p.codigo).trim() : null, Number(p.costo) || 0, Number(p.envio) || 0, Number(p.precio) || 0, Math.max(0, Math.floor(Number(p.stock) || 0)), Math.max(0, Math.floor(Number(p.minimo) || 0)), p.fechaCompra || null]);
+      const r = await client.query(`INSERT INTO products (portfolio_id, category_id, name, code, cost, shipping_cost, price, stock, min_stock, purchase_date, live_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, (SELECT CASE WHEN $11::text ~ '^[A-Z0-9]{6}$' AND NOT EXISTS (SELECT 1 FROM products x WHERE x.portfolio_id=$1 AND x.live_code=$11::text) THEN $11::text END)) RETURNING id`,
+        [pf, await catId(p.categoria), name, p.codigo ? String(p.codigo).trim() : null, Number(p.costo) || 0, Number(p.envio) || 0, Number(p.precio) || 0, Math.max(0, Math.floor(Number(p.stock) || 0)), Math.max(0, Math.floor(Number(p.minimo) || 0)), p.fechaCompra || null, String(p.codigoLive || '').toUpperCase()]);
       const img = cleanImageUrl(p.imagen);   // solo URLs de la carpeta de fotos de esta plataforma
       if (img.ok && img.url) await client.query(`UPDATE products SET image_url=$2 WHERE id=$1`, [r.rows[0].id, img.url]);
       prodIdByName.set(name, r.rows[0].id); counts.products++;

@@ -17,7 +17,7 @@ router.get('/portfolio/:slug', async (req, res) => {
     const pf = await portfolioBySlug(req.params.slug);
     if (!pf) return res.status(404).json({ error: 'Tienda no encontrada' });
     const { rows } = await pool.query(
-      `SELECT p.id, p.name, p.code, p.price, p.image_url, c.name AS category,
+      `SELECT p.id, p.name, p.code, p.live_code, p.price, p.image_url, c.name AS category,
         GREATEST(0, p.stock
           - COALESCE((SELECT SUM(oi.quantity) FROM order_items oi
                       JOIN orders o ON o.id = oi.order_id

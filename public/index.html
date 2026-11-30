@@ -409,7 +409,7 @@ footer a { color: var(--brand); text-decoration: none; }
 <div class="modal-overlay" id="clientForgotPinModal">
   <div class="modal-box">
     <h3>🔑 Recuperar PIN</h3>
-    <p class="subtitle">Te enviaremos un PIN temporal a tu correo registrado.</p>
+    <p class="subtitle">Te enviaremos a tu correo registrado un enlace para crear un PIN nuevo.</p>
     <form onsubmit="handleClientForgotPin(event)">
       <div class="form-group">
         <label>WhatsApp registrado</label>
@@ -422,7 +422,7 @@ footer a { color: var(--brand); text-decoration: none; }
       <div class="form-error" id="recPinErr"></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" onclick="closeAllModals()">Cancelar</button>
-        <button type="submit" class="btn btn-primary">Enviar PIN temporal</button>
+        <button type="submit" class="btn btn-primary">Enviar enlace</button>
       </div>
     </form>
     <button class="link-text" onclick="switchAuthView('client-login')">Volver al inicio de sesión</button>
@@ -457,20 +457,16 @@ footer a { color: var(--brand); text-decoration: none; }
 <div class="modal-overlay" id="storeForgotPassModal">
   <div class="modal-box">
     <h3>🔒 Recuperar Contraseña</h3>
-    <p class="subtitle">Ingresa tu correo y el número de documento (NIT/CC) de la tienda para verificar.</p>
+    <p class="subtitle">Te enviaremos a tu correo un enlace para crear una contraseña nueva. Vence en 30 minutos.</p>
     <form onsubmit="handleStoreForgotPass(event)">
       <div class="form-group">
         <label>Correo registrado</label>
         <input type="email" id="storeRecEmail" required>
       </div>
-      <div class="form-group">
-        <label>Número de documento (NIT/CC)</label>
-        <input type="text" id="storeRecDoc" placeholder="Ej: 900123456-7 o 1234567890" required>
-      </div>
       <div class="form-error" id="storeRecErr"></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" onclick="closeAllModals()">Cancelar</button>
-        <button type="submit" class="btn btn-primary">Enviar instrucciones</button>
+        <button type="submit" class="btn btn-primary">Enviar enlace</button>
       </div>
     </form>
     <button class="link-text" onclick="switchAuthView('store-login')">Volver al inicio de sesión</button>
@@ -654,7 +650,7 @@ async function handleClientForgotPin(e) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'No se pudo enviar el PIN.');
     err.className = 'form-error success';
-    err.textContent = '✔ Si los datos coinciden, recibirás un PIN temporal en tu correo.';
+    err.textContent = '✔ Si los datos coinciden, recibirás un enlace para crear tu nuevo PIN (vence en 30 minutos; revisa el spam).';
   } catch (e) {
     err.className = 'form-error';
     err.textContent = e.message;
@@ -698,14 +694,13 @@ async function handleStoreForgotPass(e) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: document.getElementById('storeRecEmail').value,
-        document: document.getElementById('storeRecDoc').value
+        email: document.getElementById('storeRecEmail').value
       })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'No se pudo procesar la solicitud.');
     err.className = 'form-error success';
-    err.textContent = '✔ Si los datos coinciden, recibirás una contraseña temporal en tu correo.';
+    err.textContent = '✔ Si el correo está registrado, recibirás un enlace para crear tu nueva contraseña (vence en 30 minutos; revisa el spam).';
   } catch (e) {
     err.className = 'form-error';
     err.textContent = e.message;

@@ -1258,7 +1258,7 @@
         <button type="button" onclick="switchLoginView('cliente-login')" class="font-display text-xs font-bold text-slate-500 hover:text-[#1D4ED8] dark:hover:text-[#38BDF8]">← Volver a Acceso Cliente</button>
         <div>
           <h3 class="font-display font-extrabold text-xl text-[#0F172A] dark:text-white">Recuperar PIN</h3>
-          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Escribe tu WhatsApp y el correo con el que te registraste. Te enviaremos un PIN temporal.</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Escribe tu WhatsApp y el correo con el que te registraste. Te enviaremos un enlace para crear un PIN nuevo.</p>
         </div>
         <form onsubmit="handleRecoverPin(event)" class="space-y-3.5">
           <div>
@@ -1269,7 +1269,7 @@
             <label for="recEmail" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Correo electrónico registrado</label>
             <input type="email" id="recEmail" required placeholder="cliente@correo.com" autocomplete="email" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-white focus:outline-none focus:border-[#1D4ED8]" />
           </div>
-          <button type="submit" class="w-full py-3 rounded-xl font-display text-sm font-bold bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 text-white transition-colors">Enviar PIN temporal</button>
+          <button type="submit" class="w-full py-3 rounded-xl font-display text-sm font-bold bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 text-white transition-colors">Enviar enlace</button>
         </form>
       </div>
       <!-- =================================================================
@@ -1332,14 +1332,14 @@
         <button type="button" onclick="switchLoginView('tienda-login')" class="font-display text-xs font-bold text-slate-500 hover:text-[#1D4ED8] dark:hover:text-[#38BDF8]">← Volver a Acceso Tienda</button>
         <div>
           <h3 class="font-display font-extrabold text-xl text-[#0F172A] dark:text-white">Restablecer contraseña</h3>
-          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Escribe el correo de administrador de tu tienda. Te enviaremos una contraseña temporal; al entrar te pediremos cambiarla.</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Escribe el correo de administrador de tu tienda. Te enviaremos un enlace para crear una contraseña nueva.</p>
         </div>
         <form onsubmit="handleRecoverPassword(event)" class="space-y-3.5">
           <div>
             <label for="recAdminEmail" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Correo de administrador</label>
             <input type="email" id="recAdminEmail" required placeholder="admin@tutienda.com" autocomplete="email" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-white focus:outline-none focus:border-[#1D4ED8]" />
           </div>
-          <button type="submit" class="w-full py-3 rounded-xl font-display text-sm font-bold bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 text-white transition-colors">Enviar contraseña temporal</button>
+          <button type="submit" class="w-full py-3 rounded-xl font-display text-sm font-bold bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 text-white transition-colors">Enviar enlace</button>
         </form>
       </div>
     </div>
@@ -1658,7 +1658,7 @@
           whatsapp: document.getElementById('recWa').value.trim(),
           email: document.getElementById('recEmail').value.trim(),
         });
-        showModalFeedback('Si los datos coinciden, recibirás un PIN temporal en tu correo.', 'success');
+        showModalFeedback('Si los datos coinciden, recibirás un enlace para crear tu nuevo PIN. Vence en 30 minutos; revisa también el spam.', 'success');
       });
     }
 
@@ -1678,7 +1678,7 @@
     function handleRecoverPassword(e) {
       return withBusy(e, async () => {
         await postJSON('/api/auth/admin/forgot-password', { email: document.getElementById('recAdminEmail').value.trim() });
-        showModalFeedback('Si el correo existe, te enviamos una contraseña temporal. Revisa tu bandeja (y el spam).', 'success');
+        showModalFeedback('Si el correo está registrado, te enviamos un enlace para crear tu nueva contraseña. Vence en 30 minutos; revisa también el spam.', 'success');
       });
     }
 

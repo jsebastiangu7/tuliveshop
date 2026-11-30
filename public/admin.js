@@ -620,7 +620,7 @@ function renderOverview(d) {
     kpi('hero c1', 'Ventas', money(k.ventas), vs(k.ventas, pv.ventas)) +
     kpi('hero c2', 'Cobrado', money(k.cobrado), vs(k.cobrado, pv.cobrado)) +
     kpi('hero c3', 'Utilidad bruta', `<span style="${k.utilidad < 0 ? 'color:var(--danger)' : ''}">${money(k.utilidad)}</span>`, vs(k.utilidad, pv.utilidad) + `<span class="note"> · margen ${k.margen.toFixed(1)}%</span>`) +
-    kpi('hero c4', 'Por cobrar hoy', money(k.porCobrar), `<span class="note">${k.pedidosPorCobrar} bolsita(s) con saldo</span>`) +
+    kpi('hero c4 clickable', 'Por cobrar hoy', money(k.porCobrar), `<span class="note">${k.pedidosPorCobrar} bolsita(s) con saldo · <u>ver lista</u></span>`).replace('<div class="kpi', '<div role="button" tabindex="0" title="Ver las bolsitas con saldo" onclick="openDebts()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openDebts()}" style="cursor:pointer" class="kpi') +
     '</div><div class="opk2">' +
     kpi('', 'Pedidos', k.pedidos.toLocaleString('es-CO'), vs(k.pedidos, pv.pedidos)) +
     kpi('', 'Ticket promedio', money(k.ticket), `<span class="note">${k.unidades.toLocaleString('es-CO')} unidades</span>`) +
@@ -849,10 +849,19 @@ function renderLogisDash() {
   el.innerHTML = `<div class="grid cards3"><div class="card"><div class="label">Por enviar</div><div class="metric">${pend.length}</div></div><div class="card"><div class="label">Enviados</div><div class="metric">${sent.length}</div></div></div>` +
     (pend.length ? '<div class="tablewrap" style="margin-top:10px"><table class="adm"><thead><tr><th>Pedido</th><th>Cliente</th><th>Estado</th><th></th></tr></thead><tbody>' + pend.slice(0, 5).map(s => `<tr><td><b>${esc(s.order_number)}</b></td><td>${esc(s.client_name || '')}</td><td>${s.status === 'guardado' ? '<span class="pill warn">Guardado</span>' : '<span class="pill">Por enviar</span>'}</td><td class="acts"><button class="btn primary" onclick="openShip('${s.id}')">Preparar envío</button></td></tr>`).join('') + '</tbody></table></div>' : '');
 }
+function openDebts() {
+  const list = (OVR && OVR.debtsAll) || [];
+  const total = list.reduce((a, x) => a + x.balance, 0);
+  put('debtsBody', list.length ? `<p class="note">${list.length} bolsita(s) con saldo · total <b>${money(total)}</b>. Se muestran de mayor a menor saldo.</p>
+    <div class="tablewrap" style="max-height:60vh;overflow:auto"><table class="adm"><thead><tr><th>Pedido</th><th>Cliente</th><th>Días</th><th style="text-align:right">Saldo</th><th></th></tr></thead><tbody>${list.map(x => `<tr><td><b>${esc(x.order_number)}</b></td><td>${esc(x.client_name || '—')}</td><td>${x.age}</td><td style="text-align:right"><b>${money(x.balance)}</b></td><td class="acts"><button class="btn" onclick="closeModal('debtsModal');openOrder('${x.id}')">Abrir pedido</button></td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="note">No hay bolsitas con saldo. ✔</p>');
+  openModal('debtsModal');
+}
 function fillDashboardClients() {
   const s = $('dashboardClient'); if (!s) return;
   const cur = s.value;
-  s.innerHTML = '<option value="">Seleccionar cliente…</option>' + [...CLIENTS].sort((a, b) => a.name.localeCompare(b.name, 'es')).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  const q = normTxt($('dashClientSearch') ? $('dashClientSearch').value : '');
+  s.innerHTML = '<option value="">Seleccionar cliente…</option>' + [...CLIENTS].filter(c => !q || c.id === cur || normTxt(c.name + ' ' + (c.whatsapp || '')).includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'es')).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   if (CLIENTS.some(c => c.id === cur)) s.value = cur;
 }
 function renderClientsChart() {
@@ -2641,18 +2650,61 @@ window.addEventListener('resize', () => { if (VROW) vPlace(VROW); });
 window.addEventListener('scroll', () => { if (VROW) vPlace(VROW); }, true);
 
 // --- VENTAS POR PRODUCTO (ASIGNACIÓN MASIVA) ---
+let VP_MATCH = [], VP_ACTIVE = 0;
 async function loadVpView() {
   await fetchCaches();
-  const pSelect = $('vpProd');
-  const availProds = PRODUCTS.filter(p => p.available > 0);
-  pSelect.innerHTML = '<option value="">Seleccionar producto…</option>' + 
-    availProds.map(p => `<option value="${p.id}" data-avail="${p.available}">${esc(p.name)} (Disp: ${p.available})</option>`).join('');
-  
-  pSelect.onchange = function() {
-    const opt = this.options[this.selectedIndex];
-    $('vpAvail').value = opt.value ? opt.dataset.avail + ' unidades' : '';
-    renderVpClients();
-  };
+  const cur = $('vpProd').value, p = PRODUCTS.find(x => x.id === cur);
+  if (p && p.available > 0) vpSelect(p, true); else vpClear(true);   // tras asignar se conserva el producto (con su disponible actualizado)
+}
+const vpLabel = p => (p.live_code ? p.live_code + ' · ' : '') + p.name;
+// Un solo buscador: código del live, barcode o nombre (sin tildes ni mayúsculas; todas las palabras deben coincidir)
+function vpFind(q) {
+  const words = normTxt(q).split(/\s+/).filter(Boolean); if (!words.length) return PRODUCTS.filter(p => p.available > 0).slice(0, 8);
+  const code = normTxt(q).replace(/\s+/g, '');
+  const scored = [];
+  for (const p of PRODUCTS) {
+    const live = normTxt(p.live_code), bar = normTxt(p.code), name = normTxt(p.name);
+    const hay = name + ' ' + live + ' ' + bar;
+    if (!words.every(w => hay.includes(w))) continue;
+    const s = (live && live === code) || (bar && bar === code) ? 0 : (live && live.startsWith(code)) || (bar && bar.startsWith(code)) ? 1 : name.startsWith(words[0]) ? 2 : 3;
+    scored.push([s + (p.available > 0 ? 0 : 10), p]);
+  }
+  return scored.sort((x, y) => x[0] - y[0] || x[1].name.localeCompare(y[1].name)).slice(0, 8).map(x => x[1]);
+}
+function vpSearchInput(focus) {
+  if ($('vpProd').value && !focus) { $('vpProd').value = ''; $('vpAvail').value = ''; renderVpClients(); }   // al volver a escribir se descarta la selección anterior
+  const q = $('vpSearch').value;
+  if (focus && $('vpProd').value) { $('vpSearch').select(); return; }
+  VP_MATCH = vpFind(q); VP_ACTIVE = 0;
+  const L = $('vpList');
+  if (!VP_MATCH.length) { L.innerHTML = '<div class="note" style="padding:12px">Ningún producto coincide con «' + esc(q) + '».</div>'; L.style.display = 'block'; return; }
+  L.innerHTML = VP_MATCH.map((p, i) => `<div data-i="${i}" role="option" onmousedown="event.preventDefault();vpPick(${i})" style="padding:9px 12px;display:flex;gap:10px;align-items:center;cursor:pointer;${i === VP_ACTIVE ? 'background:var(--surface-hover)' : ''}${p.available > 0 ? '' : ';opacity:.55'}">
+      <b style="letter-spacing:.1em;min-width:62px;color:var(--brand)">${esc(p.live_code || '—')}</b><span style="flex:1">${esc(p.name)}${p.code ? ' <small class="note">' + esc(p.code) + '</small>' : ''}</span>
+      <small>${p.available > 0 ? 'Disp: ' + p.available : 'Agotado'}</small></div>`).join('');
+  L.style.display = 'block';
+}
+function vpMarkActive() { document.querySelectorAll('#vpList [data-i]').forEach(el => { el.style.background = Number(el.dataset.i) === VP_ACTIVE ? 'var(--surface-hover)' : ''; }); }
+function vpSearchKey(e) {
+  if (e.key === 'ArrowDown') { e.preventDefault(); VP_ACTIVE = Math.min(VP_MATCH.length - 1, VP_ACTIVE + 1); vpMarkActive(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); VP_ACTIVE = Math.max(0, VP_ACTIVE - 1); vpMarkActive(); }
+  else if (e.key === 'Escape') vpCloseList();
+  else if (e.key === 'Enter') { e.preventDefault(); if (!$('vpProd').value) vpPick(VP_ACTIVE); else $('vpClientSearch').focus(); }   // Enter elige la mejor coincidencia (el código exacto va primero)
+}
+function vpPick(i) { const p = VP_MATCH[i]; if (p) vpSelect(p); }
+function vpSelect(p, quiet) {
+  if (!(p.available > 0)) { toast('⚠ ' + vpLabel(p) + ' está agotado'); return; }
+  $('vpProd').value = p.id; $('vpSearch').value = vpLabel(p); $('vpAvail').value = p.available + ' unidades';
+  $('vpClear').style.display = ''; vpCloseList(); renderVpClients();
+  if (!quiet) $('vpClientSearch').focus();   // siguiente paso del live: buscar al cliente
+}
+function vpClear(quiet) {
+  $('vpProd').value = ''; $('vpSearch').value = ''; $('vpAvail').value = ''; $('vpClear').style.display = 'none'; vpCloseList(); renderVpClients();
+  if (!quiet) $('vpSearch').focus();
+}
+function vpCloseList() { const L = $('vpList'); if (L) L.style.display = 'none'; }
+function filterVpClients() {
+  const words = normTxt($('vpClientSearch').value).split(/\s+/).filter(Boolean);
+  document.querySelectorAll('#vpClients tr[data-name]').forEach(tr => { tr.style.display = words.every(w => tr.dataset.name.includes(w)) ? '' : 'none'; });
 }
 
 function renderVpClients() {
@@ -2666,12 +2718,13 @@ function renderVpClients() {
   tbody.innerHTML = CLIENTS.filter(c => c.status === 'Activo').map(c => {
     const openOrder = ORDERS.find(o => o.client_id === c.id && ['draft', 'pending_confirm', 'apartada'].includes(o.status));
     const orderNum = openOrder ? openOrder.order_number : 'Ninguno';
-    return `<tr>
+    return `<tr data-name="${esc(normTxt(c.name + ' ' + (c.whatsapp || '')))}">
       <td><b>${esc(c.name)}</b><br><small class="note">${esc(c.whatsapp || '')}</small></td>
       <td>${orderNum}</td>
       <td><input type="number" min="0" value="0" class="vp-assign-input" data-client-id="${c.id}" style="width:80px"></td>
     </tr>`;
   }).join('');
+  filterVpClients();
 }
 
 async function saveVpAssignments() {

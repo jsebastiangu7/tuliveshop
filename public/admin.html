@@ -483,7 +483,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="grid dashboard-grid" style="margin-top:14px">
       <div class="panel glass"><h2>Logística (vista rápida)</h2><div id="dashLogis"></div></div>
       <div class="panel glass"><h2>Pedidos por cliente</h2>
-        <select id="dashboardClient" style="width:100%; margin-bottom:10px"><option value="">Seleccionar cliente…</option></select>
+        <input id="dashClientSearch" type="search" placeholder="🔎 Buscar cliente…" oninput="fillDashboardClients()" autocomplete="off" style="width:100%; margin-bottom:6px">
+        <select id="dashboardClient" onchange="renderClientOrders()" style="width:100%; margin-bottom:10px"><option value="">Seleccionar cliente…</option></select>
+        <div id="chClients" style="margin-bottom:10px"></div>
         <div id="clientOrders"><div class="empty">Selecciona un cliente para ver sus pedidos.</div></div>
       </div>
     </div>
@@ -526,10 +528,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 
   <section id="view-ventas-prod" class="view">
     <h1>📦 Ventas por producto</h1>
-    <p class="note">Elige un producto y asigna sus unidades disponibles a los clientes activos.</p>
+    <p class="note">Busca el producto por su código, nombre o barcode (un solo campo) y asigna sus unidades disponibles a los clientes activos.</p>
     <div class="panel glass">
       <div class="fgrid" style="align-items:end">
-        <div class="field" style="flex:2"><label>Producto</label><select id="vpProd"></select></div>
+        <div class="field" style="flex:2;position:relative"><label>Producto (escribe el código o el nombre)</label>
+          <input type="hidden" id="vpProd">
+          <div style="display:flex;gap:6px"><input id="vpSearch" type="search" autocomplete="off" placeholder="🔎 Ej: KMT472, blusa rosa o escanea el barcode" style="flex:1;min-width:0;font-weight:700" oninput="vpSearchInput()" onfocus="vpSearchInput(true)" onkeydown="vpSearchKey(event)" onblur="setTimeout(vpCloseList,150)"><button type="button" class="btn" id="vpClear" onclick="vpClear()" title="Quitar producto" style="display:none">✕</button></div>
+          <div id="vpList" role="listbox" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:50;max-height:320px;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);margin-top:4px"></div></div>
         <div class="field" style="flex:1"><label>Disponibles</label><input id="vpAvail" type="text" readonly style="background:var(--surface-hover); font-weight:800; color:var(--brand)"></div>
         <div class="field" style="flex:1"><label>Buscar cliente</label><input id="vpClientSearch" type="text" placeholder="Escribe el nombre..." oninput="filterVpClients()"></div>
       </div>
@@ -789,6 +794,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <div class="modal-actions"><button class="btn danger" id="kDel" onclick="delKit()" style="display:none">Eliminar kit</button><button class="btn" onclick="closeModal('kitModal')">Cancelar</button><button class="btn primary" onclick="saveKit()">Guardar kit</button></div>
 </div></div>
 
+<!-- MODAL: Bolsitas con saldo (Por cobrar hoy) -->
+<div id="debtsModal" class="modal-backdrop"><div class="modal">
+  <h2>Por cobrar hoy</h2>
+  <div id="debtsBody"></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('debtsModal')">Cerrar</button></div>
+</div></div>
+
 <!-- MODAL: Invitación de activación -->
 <div id="inviteModal" class="modal-backdrop"><div class="modal">
   <h2 id="invTitle">Invitar cliente</h2>
@@ -898,7 +910,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <script src="/legal-docs.js?v=2"></script>
 <script src="/wallets.js?v=1"></script>
 <script src="/scanner.js?v=1"></script>
-<script src="/admin.js?v=32"></script>
+<script src="/admin.js?v=33"></script>
 <script src="/finance.js?v=1"></script>
 <script>
 // Toggle de tema

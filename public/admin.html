@@ -605,7 +605,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <section id="view-logis" class="view">
     <h1>Logística</h1>
     <p class="note">Pedidos pagados por despachar y envíos registrados.</p>
-    <div class="toolbar"><button class="btn" onclick="exportShipmentsExcel()">⬇ Excel envíos</button></div>
+    <div class="toolbar"><input id="logSearch" type="search" placeholder="🔎 Buscar cliente, WhatsApp, pedido, ciudad…" oninput="renderLogistics()" autocomplete="off"><span id="logCount" class="note"></span><button class="btn" onclick="exportShipmentsExcel()">⬇ Excel envíos</button><button class="btn" onclick="loadTab('logis')">🔄</button></div>
     <h3>📦 Por enviar</h3><div id="logisPending"></div>
     <h3 style="margin-top:20px">🚚 Enviados</h3><div id="logisSent"></div>
   </section>
@@ -898,7 +898,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <script src="/legal-docs.js?v=2"></script>
 <script src="/wallets.js?v=1"></script>
 <script src="/scanner.js?v=1"></script>
-<script src="/admin.js?v=31"></script>
+<script src="/admin.js?v=32"></script>
 <script src="/finance.js?v=1"></script>
 <script>
 // Toggle de tema

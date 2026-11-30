@@ -1407,13 +1407,20 @@ async function delPayment(payId, orderId) {
 /* ---------- Logística ---------- */
 async function loadLogistics() {
   LOGIS = await api('/api/admin/logistics');
-  const pend = LOGIS.filter(s => s.status !== 'enviado'), sent = LOGIS.filter(s => s.status === 'enviado');
+  renderLogistics();
+}
+function renderLogistics() {
+  // Buscador: cliente, WhatsApp, n.º de pedido, ciudad, dirección o transportadora (sin tildes ni mayúsculas; todas las palabras deben coincidir)
+  const words = normTxt(($('logSearch') ? $('logSearch').value : '')).split(/\s+/).filter(Boolean);
+  const hit = s => !words.length || (() => { const n = normTxt([s.client_name, s.client_whatsapp, s.order_number, s.city, s.address, s.carrier, s.carrier_other].join(' ')); return words.every(w => n.includes(w)); })();
+  const pend = LOGIS.filter(s => s.status !== 'enviado' && hit(s)), sent = LOGIS.filter(s => s.status === 'enviado' && hit(s));
+  if ($('logCount')) $('logCount').textContent = words.length ? (pend.length + sent.length) + ' resultado(s) de ' + LOGIS.length : '';
   put('logisPending', pend.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>Pedido</th><th>Cliente</th><th>Ciudad</th><th>Estado</th><th>Pago</th><th>Transportadora</th><th>Monto</th><th>Acciones</th></tr></thead><tbody>' +
     pend.map(s => `<tr><td><b>${esc(s.order_number)}</b></td><td>${esc(s.client_name || '')}</td><td>${esc(s.city || '—')}</td><td>${s.status === 'guardado' ? '<span class="pill warn">Guardado</span>' : '<span class="pill">Por enviar</span>'}</td><td>${s.pay_mode === 'adelantado' ? 'Adelantado' : 'Por cobrar'}</td><td>${esc(s.carrier)}${s.carrier_other ? ' (' + esc(s.carrier_other) + ')' : ''}</td><td>${money(s.amount)}</td><td class="acts"><button class="btn primary" onclick="openShip('${s.id}')">Preparar envío</button><button class="btn" onclick="openOrder('${s.order_id}')">Ver pedido</button></td></tr>`).join('') + '</tbody></table></div>'
-    : '<p class="note">No hay pedidos por enviar. Los pedidos que pasan a Pagado entran aquí automáticamente.</p>');
+    : (words.length ? '<p class="note">Ningún pedido por enviar coincide con la búsqueda.</p>' : '<p class="note">No hay pedidos por enviar. Los pedidos que pasan a Pagado entran aquí automáticamente.</p>'));
   put('logisSent', sent.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>Pedido</th><th>Cliente</th><th>Enviado</th><th>Transportadora</th><th>Pago</th><th>Monto</th><th>Dirección de envío</th></tr></thead><tbody>' +
     sent.map(s => `<tr><td><b>${esc(s.order_number)}</b></td><td>${esc(s.client_name || '')}</td><td>${String(s.shipped_at || '').slice(0, 10)}</td><td>${esc(s.carrier)}${s.carrier_other ? ' (' + esc(s.carrier_other) + ')' : ''}</td><td>${s.pay_mode === 'adelantado' ? 'Adelantado' : 'Por cobrar'}</td><td>${money(s.amount)}</td><td>${esc(s.city || '')} — ${esc(s.address || '')}</td></tr>`).join('') + '</tbody></table></div>'
-    : '<p class="note">Aún no hay envíos registrados.</p>');
+    : (words.length ? '<p class="note">Ningún envío coincide con la búsqueda.</p>' : '<p class="note">Aún no hay envíos registrados.</p>'));
 }
 function openShip(id) {
   const s = LOGIS.find(x => x.id === id); if (!s) return;

@@ -86,4 +86,16 @@ export async function ensureSchema() {
     )`);
   await pool.query(`CREATE INDEX IF NOT EXISTS password_resets_target_idx ON password_resets (kind, target, created_at)`);
   await pool.query(`DELETE FROM password_resets WHERE created_at < NOW() - INTERVAL '7 days'`);
+  // Invitaciones de activación de cuenta de cliente (la tienda envía el enlace por WhatsApp; solo se guarda el hash)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS client_invites (
+      id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id    UUID NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at    TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS client_invites_user_idx ON client_invites (user_id)`);
+  await pool.query(`DELETE FROM client_invites WHERE created_at < NOW() - INTERVAL '30 days'`);
 }

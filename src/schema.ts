@@ -71,4 +71,19 @@ export async function ensureSchema() {
   await pool.query(`CREATE INDEX IF NOT EXISTS expense_recurring_pf_idx ON expense_recurring (portfolio_id, active, next_due)`);
   // Tipo de entrega (diezmo / ofrenda / donación) en la tabla de donaciones existente
   await pool.query(`DO $$ BEGIN IF to_regclass('donations') IS NOT NULL THEN ALTER TABLE donations ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'donacion'; END IF; END $$`);
+  // Recuperación de acceso por enlace de un solo uso (solo se guarda el hash del token)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      kind       TEXT NOT NULL,
+      target     TEXT NOT NULL,
+      user_ids   UUID[] NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at    TIMESTAMPTZ,
+      ip         TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS password_resets_target_idx ON password_resets (kind, target, created_at)`);
+  await pool.query(`DELETE FROM password_resets WHERE created_at < NOW() - INTERVAL '7 days'`);
 }

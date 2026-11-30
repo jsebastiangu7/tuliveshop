@@ -317,7 +317,7 @@ footer a { color: var(--brand); text-decoration: none; }
         <label>PIN</label>
         <input type="password" id="cliPin" inputmode="numeric" placeholder="••••••" minlength="4" maxlength="8" required>
       </div>
-      <p class="subtitle" style="font-size:12px;margin:-2px 0 10px">¿Ya eres cliente de una tienda pero nunca has ingresado? Tu PIN inicial es <b>1234</b>; al entrar crearás uno nuevo.</p>
+      <p class="subtitle" style="font-size:12px;margin:-2px 0 10px">¿Ya eres cliente de una tienda pero nunca has ingresado? Pídele a tu tienda tu enlace de activación por WhatsApp.</p>
       <div class="form-error" id="cliLoginErr"></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" onclick="closeAllModals()">Cancelar</button>
@@ -409,7 +409,7 @@ footer a { color: var(--brand); text-decoration: none; }
 <div class="modal-overlay" id="clientForgotPinModal">
   <div class="modal-box">
     <h3>🔑 Recuperar PIN</h3>
-    <p class="subtitle">Te enviaremos a tu correo registrado un enlace para crear un PIN nuevo.</p>
+    <p class="subtitle">Te enviaremos a tu correo registrado un enlace para crear un PIN nuevo. ¿No registraste correo? Pídele a tu tienda un enlace por WhatsApp.</p>
     <form onsubmit="handleClientForgotPin(event)">
       <div class="form-group">
         <label>WhatsApp registrado</label>

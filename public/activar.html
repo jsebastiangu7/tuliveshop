@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Activar mi cuenta · Tu Live Shop</title>
+<style>
+:root{--bg:#f4f7ff;--card:#fff;--text:#0f172a;--muted:#5b6b86;--brand:#1f5fe0;--border:#d5deef;--err:#c0392b;--ok:#17803d}
+@media (prefers-color-scheme:dark){:root{--bg:#0a1430;--card:#16274b;--text:#f5f8ff;--muted:#aab8d2;--brand:#3479f5;--border:#2a3d68;--err:#ff8a80;--ok:#6ee7a0}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.box{width:100%;max-width:400px;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:26px}
+h1{font-size:20px;margin:0 0 6px}.sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+input,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:16px}
+button{width:100%;margin-top:18px;padding:13px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-size:16px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.6}
+.hint{font-size:12px;color:var(--muted);margin-top:4px}
+.msg{margin-top:12px;font-size:14px;min-height:20px}.err{color:var(--err)}.ok{color:var(--ok)}
+a{color:var(--brand)}
+</style>
+</head>
+<body>
+<main class="box">
+  <h1 id="title">Verificando enlace…</h1>
+  <p class="sub" id="sub"></p>
+  <form id="f" hidden>
+    <label for="nm">Nombre</label><input id="nm" maxlength="120" autocomplete="name" required>
+    <label for="em">Correo electrónico</label><input id="em" type="email" maxlength="120" autocomplete="email" placeholder="tucorreo@mail.com" required>
+    <div class="hint">Lo usaremos para que puedas recuperar tu acceso si olvidas el PIN.</div>
+    <label for="ci">Ciudad</label><input id="ci" maxlength="80" autocomplete="address-level2">
+    <label for="ad">Dirección de envío</label><input id="ad" maxlength="200" autocomplete="street-address">
+    <label for="p1">Crea tu PIN (6 a 8 dígitos)</label><input id="p1" type="password" inputmode="numeric" maxlength="8" pattern="\d{6,8}" autocomplete="new-password" required>
+    <label for="p2">Repite tu PIN</label><input id="p2" type="password" inputmode="numeric" maxlength="8" pattern="\d{6,8}" autocomplete="new-password" required>
+    <button id="btn" type="submit">Activar mi cuenta</button>
+  </form>
+  <div class="msg" id="msg" role="status"></div>
+</main>
+<script>
+(function () {
+  var token = new URLSearchParams(location.search).get('t') || '';
+  var $ = function (id) { return document.getElementById(id); };
+  function show(t, s, cls) { $('title').textContent = t; $('sub').textContent = s || ''; $('msg').className = 'msg ' + (cls || ''); }
+  function fail(m) { $('f').hidden = true; show('Enlace no válido', m, ''); $('msg').innerHTML = 'Pídele a tu tienda que te envíe un enlace nuevo por WhatsApp.'; }
+  if (token) history.replaceState(null, '', location.pathname);   // el token no queda en el historial
+  if (!token) return fail('Falta el código del enlace.');
+  fetch('/api/auth/activate/check?t=' + encodeURIComponent(token))
+    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+    .then(function (x) {
+      if (!x.ok) return fail(x.d.error || 'Este enlace no es válido o ya venció.');
+      show('Activa tu cuenta', 'Tienda: ' + x.d.store + ' · WhatsApp ' + x.d.whatsapp + '. Revisa tus datos y crea tu PIN.');
+      $('nm').value = x.d.name; $('em').value = x.d.email; $('ci').value = x.d.city; $('ad').value = x.d.address;
+      $('f').hidden = false; $('p1').focus();
+    }).catch(function () { fail('No se pudo verificar el enlace. Revisa tu conexión e inténtalo de nuevo.'); });
+  $('f').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if ($('p1').value !== $('p2').value) { $('msg').className = 'msg err'; $('msg').textContent = 'Los dos PIN no coinciden.'; return; }
+    $('btn').disabled = true; $('msg').className = 'msg'; $('msg').textContent = 'Activando…';
+    fetch('/api/auth/activate/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      token: token, pin: $('p1').value, email: $('em').value, name: $('nm').value, city: $('ci').value, address: $('ad').value }) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (x) {
+        if (!x.ok) { $('btn').disabled = false; $('msg').className = 'msg err'; $('msg').textContent = x.d.error || 'No se pudo activar.'; return; }
+        $('f').hidden = true; show('¡Cuenta activada!', 'Ya puedes entrar con tu WhatsApp y tu nuevo PIN.', 'ok');
+        $('msg').innerHTML = '<a href="/?login=client">Ir a iniciar sesión</a>';
+      }).catch(function () { $('btn').disabled = false; $('msg').className = 'msg err'; $('msg').textContent = 'Sin conexión. Inténtalo de nuevo.'; });
+  });
+})();
+</script>
+</body>
+</html>

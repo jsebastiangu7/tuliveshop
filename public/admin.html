@@ -581,7 +581,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <section id="view-clients" class="view">
     <h1>Clientes</h1>
     <p class="note">Base de clientes con su historial de compras y saldos.</p>
-    <div class="toolbar"><button class="btn primary" onclick="openClient()">+ Nuevo cliente</button><input id="cliSearch" placeholder="Buscar cliente" oninput="renderClients()"><button class="btn" onclick="loadTab('clients')">🔄</button></div>
+    <div class="toolbar"><button class="btn primary" onclick="openClient()">+ Nuevo cliente</button><button class="btn" id="invPendBtn" onclick="invitePending()">📲 Invitar pendientes</button><input id="cliSearch" placeholder="Buscar cliente" oninput="renderClients()"><button class="btn" onclick="loadTab('clients')">🔄</button></div>
     <div id="clientsTable"></div>
   </section>
 
@@ -788,6 +788,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <div class="modal-actions"><button class="btn danger" id="kDel" onclick="delKit()" style="display:none">Eliminar kit</button><button class="btn" onclick="closeModal('kitModal')">Cancelar</button><button class="btn primary" onclick="saveKit()">Guardar kit</button></div>
 </div></div>
 
+<!-- MODAL: Invitación de activación -->
+<div id="inviteModal" class="modal-backdrop"><div class="modal">
+  <h2 id="invTitle">Invitar cliente</h2>
+  <div id="invBody"></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('inviteModal')">Cerrar</button></div>
+</div></div>
+
 <!-- MODAL: Cliente -->
 <div id="clientModal" class="modal-backdrop"><div class="modal">
   <h2 id="cliTitle">Cliente</h2><input type="hidden" id="cId">
@@ -890,7 +897,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <script src="/legal-docs.js?v=2"></script>
 <script src="/wallets.js?v=1"></script>
 <script src="/scanner.js?v=1"></script>
-<script src="/admin.js?v=29"></script>
+<script src="/admin.js?v=30"></script>
 <script src="/finance.js?v=1"></script>
 <script>
 // Toggle de tema

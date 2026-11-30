@@ -1190,12 +1190,35 @@ async function confirmDelCategory() {
 }
 
 /* ---------- Clientes ---------- */
-async function loadClients() { CLIENTS = await api('/api/admin/clients'); renderClients(); }
+async function loadClients() { CLIENTS = await api('/api/admin/clients'); renderClients(); renderInvBtn(); }
 function renderClients() {
   const q = ($('cliSearch') ? $('cliSearch').value : '').toLowerCase();
   const list = CLIENTS.filter(c => !q || (c.name + ' ' + (c.whatsapp || '')).toLowerCase().includes(q));
-  put('clientsTable', '<div class="tablewrap"><table class="adm"><thead><tr><th>Cliente</th><th>WhatsApp</th><th>Ciudad</th><th>Dirección</th><th>Estado</th><th>Pedidos</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Acciones</th></tr></thead><tbody>' +
-    (list.length ? list.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.whatsapp || '—')}</td><td>${esc(c.city || '—')}</td><td>${esc(c.address || '—')}</td><td>${c.status === 'Activo' ? '<span class="pill ok">Activo</span>' : '<span class="pill danger">Inactivo</span>'}</td><td>${c.orders}</td><td>${money(c.total)}</td><td>${money(c.paid)}</td><td>${money(c.balance)}</td><td class="acts"><button class="btn" onclick="openClient('${c.id}')">Editar</button></td></tr>`).join('') : '<tr><td colspan="10" class="empty">Sin clientes.</td></tr>') + '</tbody></table></div>');
+  put('clientsTable', '<div class="tablewrap"><table class="adm"><thead><tr><th>Cliente</th><th>WhatsApp</th><th>Ciudad</th><th>Dirección</th><th>Estado</th><th>Acceso</th><th>Pedidos</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Acciones</th></tr></thead><tbody>' +
+    (list.length ? list.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.whatsapp || '—')}</td><td>${esc(c.city || '—')}</td><td>${esc(c.address || '—')}</td><td>${c.status === 'Activo' ? '<span class="pill ok">Activo</span>' : '<span class="pill danger">Inactivo</span>'}</td><td>${c.activated ? '<span class="pill ok">Activada</span>' : '<span class="pill">Sin activar</span>'}</td><td>${c.orders}</td><td>${money(c.total)}</td><td>${money(c.paid)}</td><td>${money(c.balance)}</td><td class="acts"><button class="btn" onclick="openClient('${c.id}')">Editar</button><button class="btn" onclick="inviteClient('${c.id}')">${c.activated ? '🔑 Nuevo acceso' : '📲 Invitar'}</button></td></tr>`).join('') : '<tr><td colspan="11" class="empty">Sin clientes.</td></tr>') + '</tbody></table></div>');
+}
+function renderInvBtn() { const b = $('invPendBtn'); if (!b) return; const n = CLIENTS.filter(c => !c.activated && c.status === 'Activo' && c.whatsapp).length; b.textContent = '📲 Invitar pendientes (' + n + ')'; b.disabled = !n; }
+async function inviteClient(id) {
+  try {
+    const r = await api('/api/admin/clients/' + id + '/invite', { method: 'POST' });
+    $('invTitle').textContent = 'Enlace para ' + r.name;
+    put('invBody', `<p class="note">Envíaselo por WhatsApp. Vence en ${r.hours} horas y solo sirve una vez; si generas otro, este deja de funcionar.</p>
+      <textarea id="invMsg" rows="5" readonly style="width:100%">${esc(r.message)}</textarea>
+      <div class="acts" style="margin-top:10px"><a class="btn primary" href="${esc(r.wa_url)}" target="_blank" rel="noopener">Enviar por WhatsApp</a><button class="btn" onclick="copyInvite()">Copiar mensaje</button></div>`);
+    openModal('inviteModal');
+  } catch (e) { toast('⚠ ' + e.message); }
+}
+function copyInvite() { const t = $('invMsg'); t.select(); try { navigator.clipboard.writeText(t.value); } catch (e) { document.execCommand('copy'); } toast('✔ Mensaje copiado'); }
+async function invitePending() {
+  const n = CLIENTS.filter(c => !c.activated && c.status === 'Activo' && c.whatsapp).length;
+  if (!n || !confirm('Se generará un enlace de activación para ' + n + ' cliente(s) sin activar (los enlaces anteriores de ellos dejarán de funcionar). ¿Continuar?')) return;
+  try {
+    const r = await api('/api/admin/clients/invite-pending', { method: 'POST' });
+    $('invTitle').textContent = 'Invitaciones (' + r.invites.length + ')';
+    put('invBody', `<p class="note">Toca «Enviar» en cada cliente: se abre WhatsApp con el mensaje listo. Los enlaces vencen en ${r.hours} horas y solo sirven una vez.</p>
+      <div class="tablewrap"><table class="adm"><tbody>${r.invites.map(i => `<tr><td><b>${esc(i.name)}</b><br><span class="note">${esc(i.whatsapp)}</span></td><td class="acts"><a class="btn primary" href="${esc(i.wa_url)}" target="_blank" rel="noopener" onclick="this.textContent='Enviado ✔'">Enviar</a></td></tr>`).join('')}</tbody></table></div>`);
+    openModal('inviteModal');
+  } catch (e) { toast('⚠ ' + e.message); }
 }
 function openClient(id) {
   const c = id ? CLIENTS.find(x => x.id === id) : null;

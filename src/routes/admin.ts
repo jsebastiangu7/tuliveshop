@@ -939,22 +939,22 @@ router.put('/logistics/:id', async (req: AuthRequest, res: Response) => {
     const carrier = CARRIERS.includes(b.carrier) ? b.carrier : s.carrier;
     const carrierOther = b.carrier_other !== undefined ? String(b.carrier_other).trim() : s.carrier_other;
     const payMode = ['adelantado', 'por_cobrar'].includes(b.pay_mode) ? b.pay_mode : s.pay_mode;
-    const amount = b.amount !== undefined ? Number(b.amount) || 0 : Number(s.amount);
+    const amount = Math.max(0, b.amount !== undefined ? Number(b.amount) || 0 : Number(s.amount) || 0);
     const dimensions = b.dimensions !== undefined ? String(b.dimensions).trim() : s.dimensions;
     const city = b.city !== undefined ? String(b.city).trim() : s.city;
     const address = b.address !== undefined ? String(b.address).trim() : s.address;
     const addressKind = ['principal', 'temporal'].includes(b.address_kind) ? b.address_kind : s.address_kind;
     if (action === 'send') {
       const needOther = carrier === 'envío local' || carrier === 'otra';
-      if (!(amount > 0) || !city || !address || (needOther && !carrierOther))
-        return res.status(400).json({ error: 'Para Enviar completa: pago, monto, transportadora (con nombre si es local/otra), ciudad y dirección' });
+      if (!city || !address || (needOther && !carrierOther))
+        return res.status(400).json({ error: 'Para Enviar completa: transportadora (con nombre si es local/otra), ciudad y dirección. El monto puede ser 0.' });
     }
     if (addressKind === 'principal' && b.city !== undefined && b.address !== undefined) {
       const { rows: [o] } = await pool.query(`SELECT client_id FROM orders WHERE id=$1`, [s.order_id]);
       if (o?.client_id && city && address) await pool.query(`UPDATE users SET city=$2, address=$3 WHERE id=$1`, [o.client_id, city, address]);
     }
     const status = action === 'send' ? 'enviado' : 'guardado';
-    const { rows: [up] } = await pool.query(`UPDATE shipments SET pay_mode=$3, amount=$4, carrier=$5, carrier_other=$6, dimensions=$7, city=$8, address=$9, address_kind=$10, status=$11, shipped_at=CASE WHEN $11='enviado' THEN NOW() ELSE shipped_at END, updated_at=NOW() WHERE id=$1 RETURNING *`,
+    const { rows: [up] } = await pool.query(`UPDATE shipments SET pay_mode=$3, amount=$4, carrier=$5, carrier_other=$6, dimensions=$7, city=$8, address=$9, address_kind=$10, status=$11::text, shipped_at=CASE WHEN $11::text='enviado' THEN NOW() ELSE shipped_at END, updated_at=NOW() WHERE id=$1 AND portfolio_id=$2 RETURNING *`,
       [s.id, pf, payMode, amount, carrier, carrierOther || null, dimensions || null, city || null, address || null, addressKind, status]);
     if (action === 'send') {
       await pool.query(`UPDATE orders SET status='shipped', updated_at=NOW() WHERE id=$1 AND status IN ('paid','apartada','pending_confirm','draft')`, [s.order_id]);

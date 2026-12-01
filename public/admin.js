@@ -1461,7 +1461,7 @@ function shipData() {
 }
 function shipComplete(d) {
   const needOther = ['envío local', 'otra'].includes(d.carrier);
-  return d.amount > 0 && !!d.city && !!d.address && (!needOther || !!d.carrier_other);
+  return d.amount >= 0 && !!d.city && !!d.address && (!needOther || !!d.carrier_other);
 }
 function shipValidate() {
   if (!$('shSendBtn')) return;
@@ -1469,9 +1469,9 @@ function shipValidate() {
   const ok = shipComplete(d);
   $('shSendBtn').disabled = !ok;
   const miss = [];
-  if (!(d.amount > 0)) miss.push('monto'); if (!d.city) miss.push('ciudad'); if (!d.address) miss.push('dirección');
+  if (!d.city) miss.push('ciudad'); if (!d.address) miss.push('dirección');
   if (['envío local', 'otra'].includes(d.carrier) && !d.carrier_other) miss.push('nombre de transportadora');
-  $('shHint').textContent = ok ? 'Datos completos: puedes Enviar o Guardar.' : 'Faltan: ' + miss.join(', ') + '. (Guardar conserva el borrador; Enviar requiere todo completo.)';
+  $('shHint').textContent = ok ? 'Datos completos: puedes Enviar o Guardar. (Monto 0 es válido.)' : 'Faltan: ' + miss.join(', ') + '. (Guardar conserva el borrador; Enviar requiere ciudad y dirección.)';
 }
 ['shPay', 'shAmount', 'shCarrier', 'shCarrierOther', 'shDims', 'shCity', 'shAddress', 'shAddrKind'].forEach(id => {
   document.addEventListener('input', (ev) => { if (ev.target && ev.target.id === id) shipValidate(); });

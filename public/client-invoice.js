@@ -95,6 +95,11 @@ function buildClientPdf(d) {
   });
   let ay = doc.lastAutoTable.finalY + 8;
   setBodyFont('normal'); doc.setFontSize(10); doc.setTextColor(...dark);
+  if (Number(d.discount) > 0) {   // descuento / nota crédito: subtotal de productos − descuento = total
+    doc.text('Subtotal:', 150, ay); doc.text(pdfMoney(d.subtotal), 196, ay, { align: 'right' });
+    doc.text('Descuento:', 150, ay + 6); doc.text('- ' + pdfMoney(d.discount), 196, ay + 6, { align: 'right' });
+    ay += 12;
+  }
   doc.text('Total pedido:', 150, ay); doc.text(pdfMoney(d.total), 196, ay, { align: 'right' });
   doc.text('Total abonado:', 150, ay + 6); doc.text(pdfMoney(d.paid), 196, ay + 6, { align: 'right' });
   doc.setDrawColor(...green); doc.line(150, ay + 9, 196, ay + 9);

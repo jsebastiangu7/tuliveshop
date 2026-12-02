@@ -323,7 +323,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 <div id="toast" class="toast"></div>
 
 <script src="/wallets.js?v=1"></script>
-<script src="/client-invoice.js"></script>
+<script src="/client-invoice.js?v=2"></script>
 <script>
 let token = localStorage.getItem('pk_token') || '';
 let user = JSON.parse(localStorage.getItem('pk_user') || 'null');
@@ -600,7 +600,7 @@ async function loadOrders(quiet) {
         <table><thead><tr><th>Producto</th><th>Cant.</th><th class="hm">Precio</th><th>Total</th><th></th></tr></thead><tbody>${items || '<tr><td colspan="5" style="text-align:center;color:var(--text-muted)">Sin productos</td></tr>'}</tbody></table>
         ${cfmBar}
         <div class="totals">
-          <span>Total: ${money(o.total)}</span>
+          ${Number(o.discount) > 0 ? `<span>Descuento: − ${money(o.discount)}</span>` : ''}<span>Total: ${money(o.total)}</span>
           <span>Abonado: ${money(o.paid)}</span>
           <span class="saldo">Saldo: ${money(o.balance)}</span>
         </div>

@@ -909,6 +909,46 @@ function renderLow() {
   put('lowStock', low.length ? low.map(p => `<div class="statusbar"><span>${esc(p.name)}</span>${pillStock(p.status)} <b>${Math.max(0, p.available)}</b></div>`).join('') : '<div class="empty">No hay productos con stock bajo.</div>');
 }
 
+/* ---------- «Descuento aplicado» (nota crédito) en los formularios de abono ----------
+   Se elige como «Medio». No es un abono: baja el total del pedido y no pide referencia bancaria.
+   Se da en % (sobre el subtotal de productos) o en pesos; el servidor recalcula el % y no deja pasar del saldo.
+   Convención de ids por formulario (prefijo p): pMethod, pAmount, pPct, pPctWrap, pRefWrap, pAmountLbl. */
+const DISCOUNT = 'Descuento aplicado';
+const DISC_BASE = {};   // subtotal de productos de cada formulario (número o función)
+const isDiscount = (p) => $(p + 'Method') && $(p + 'Method').value === DISCOUNT;
+function discountUI(p) {
+  const d = isDiscount(p);
+  $(p + 'PctWrap').style.display = d ? '' : 'none';
+  $(p + 'RefWrap').style.display = d ? 'none' : '';
+  const l = $(p + 'AmountLbl');
+  if (l) { l.dataset.label = l.dataset.label || l.textContent; l.textContent = d ? 'Monto del descuento (COP)' : l.dataset.label; }
+  if (!d) { $(p + 'Pct').value = ''; delete $(p + 'Pct').dataset.amt; }
+}
+function discountPct(p) {
+  const v = Number($(p + 'Pct').value);
+  const base = typeof DISC_BASE[p] === 'function' ? DISC_BASE[p]() : Number(DISC_BASE[p] || 0);
+  if (!(v > 0)) { delete $(p + 'Pct').dataset.amt; return; }
+  const amt = Math.round(base * v / 100);
+  $(p + 'Amount').value = amt; $(p + 'Pct').dataset.amt = String(amt);
+  $(p + 'Amount').dispatchEvent(new Event('input'));
+}
+/** Si el monto sigue siendo el que calculó el %, se envía el % (el servidor lo recalcula); si lo cambiaron, el monto. */
+function discountBody(p, date) {
+  const pctEl = $(p + 'Pct'), amt = Number($(p + 'Amount').value) || 0;
+  const pct = pctEl.value.trim();
+  return (pct && pctEl.dataset.amt && Number(pctEl.dataset.amt) === amt) ? { percent: Number(pct), date } : { amount: amt, date };
+}
+const discountOk = (p) => {
+  if ((Number($(p + 'Amount').value) || 0) > 0) return true;
+  toast('⚠ Indica el porcentaje o el monto del descuento'); return false;
+};
+const pctField = (p) => `<div class="field" id="${p}PctWrap" style="display:none"><label>Porcentaje de descuento (%)</label><input id="${p}Pct" type="number" min="0" max="100" step="0.01" placeholder="Ej. 10" oninput="discountPct('${p}')"></div>`;
+async function delDiscount(id, after) {
+  if (!confirm('¿Quitar este descuento? El saldo del pedido vuelve a subir.')) return;
+  try { await api('/api/admin/discounts/' + id, { method: 'DELETE' }); toast('Descuento quitado'); after && after(); }
+  catch (e) { toast('⚠ ' + e.message); }
+}
+
 /* ---------- Abonos manuales (el administrador los registra) ---------- */
 let MP_ORDERS = [], MP_PAYS = [];
 const MP_METHODS = ['Efectivo', 'Transferencia', 'Bre-b', 'Nequi', 'Daviplata', 'Tarjeta', 'Otro'];
@@ -926,16 +966,19 @@ async function loadManualPay() {
     '<div class="fgrid">' +
     `<div class="field"><label>Cliente</label><select id="mpClient" onchange="mpFilter()">${cOpts}</select></div>` +
     '<div class="field"><label>Bolsita / pedido</label><select id="mpOrder" onchange="mpPick()"></select></div>' +
-    '<div class="field"><label>Monto (COP)</label><input id="mpAmount" type="number" min="1"></div>' +
+    '<div class="field"><label id="mpAmountLbl">Monto (COP)</label><input id="mpAmount" type="number" min="1"></div>' + pctField('mp') +
     `<div class="field"><label>Fecha</label><input id="mpDate" type="date" value="${today()}"></div>` +
-    `<div class="field"><label>Medio</label><select id="mpMethod">${['Efectivo', 'Transferencia', 'Bre-b', 'Nequi', 'Daviplata', 'Tarjeta', 'Otro'].map(m => `<option>${m}</option>`).join('')}</select></div>` +
-    '<div class="field"><label>Referencia * (de la app del banco)</label><input id="mpRef" required placeholder="Obligatoria"></div>' +
+    `<div class="field"><label>Medio</label><select id="mpMethod" onchange="discountUI('mp')">${[...MP_METHODS, DISCOUNT].map(m => `<option>${m}</option>`).join('')}</select></div>` +
+    '<div class="field" id="mpRefWrap"><label>Referencia * (de la app del banco)</label><input id="mpRef" required placeholder="Obligatoria"></div>' +
     '<div class="field"><label>&nbsp;</label><button class="btn primary" id="mpSave" onclick="saveManualPay()">Guardar abono</button></div>' +
     '</div>' +
     '<h3 style="margin-top:16px">Últimos abonos registrados</h3>' +
     (pays.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Cliente</th><th>Bolsita</th><th>Medio</th><th>Referencia</th><th>Valor</th><th></th></tr></thead><tbody>' +
-      pays.map(p => `<tr><td>${esc(fmtDMY(p.payment_date) || String(p.payment_date).slice(0, 10))}</td><td>${esc(p.client_name || '')}</td><td><b>${esc(p.order_number)}</b></td><td>${esc(p.method || '')}</td><td>${esc(p.reference || p.note || '')}</td><td><b>${money(p.amount)}</b></td><td class="acts"><button class="btn" onclick="editManualPay('${p.id}')">✏️ Editar</button><button class="btn danger" onclick="delManualPay('${p.id}')">✕</button></td></tr>`).join('') +
+      pays.map(p => p.kind === 'discount'
+        ? `<tr><td>${esc(fmtDMY(p.payment_date) || String(p.payment_date).slice(0, 10))}</td><td>${esc(p.client_name || '')}</td><td><b>${esc(p.order_number)}</b></td><td><span class="pill warn">Descuento aplicado</span></td><td>${p.percent ? esc(Number(p.percent) + '%') : ''}${p.note ? ' ' + esc(p.note) : ''}</td><td><b>− ${money(p.amount)}</b></td><td class="acts"><button class="btn danger" onclick="delDiscount('${p.id}', loadManualPay)">✕</button></td></tr>`
+        : `<tr><td>${esc(fmtDMY(p.payment_date) || String(p.payment_date).slice(0, 10))}</td><td>${esc(p.client_name || '')}</td><td><b>${esc(p.order_number)}</b></td><td>${esc(p.method || '')}</td><td>${esc(p.reference || p.note || '')}</td><td><b>${money(p.amount)}</b></td><td class="acts"><button class="btn" onclick="editManualPay('${p.id}')">✏️ Editar</button><button class="btn danger" onclick="delManualPay('${p.id}')">✕</button></td></tr>`).join('') +
       '</tbody></table></div>' : '<p class="note">Aún no hay abonos.</p>'));
+  DISC_BASE.mp = () => { const o = MP_ORDERS.find(x => x.id === $('mpOrder').value); return o ? Number(o.subtotal || o.total || 0) : 0; };
   mpFilter();
 }
 function mpFilter() {
@@ -957,6 +1000,15 @@ async function saveManualPay() {
   if (!o) return toast('⚠ Selecciona la bolsita');
   if (amount <= 0) return toast('⚠ Indica un monto mayor a 0');
   if (!$('mpDate').value) return toast('⚠ Indica la fecha');
+  if (isDiscount('mp')) {   // nota crédito: no es dinero recibido, no pide referencia
+    const btn = $('mpSave'); btn.disabled = true;
+    try {
+      const r = await api('/api/admin/orders/' + o.id + '/discounts', { method: 'POST', body: discountBody('mp', $('mpDate').value) });
+      toast('✔ Descuento de ' + money(r.amount) + ' aplicado · ' + o.order_number + (r.new_status === 'paid' ? ' quedó PAGADA' : ' · saldo ' + money(r.balance)));
+      await loadManualPay();
+    } catch (e) { toast('⚠ ' + e.message); btn.disabled = false; }
+    return;
+  }
   if (!refOk($('mpRef').value)) { $('mpRef').focus(); return toast('⚠ ' + REF_HELP); }
   if (amount > Number(o.balance) && !confirm('El monto (' + money(amount) + ') supera el saldo (' + money(o.balance) + '). ¿Registrarlo de todos modos?')) return;
   const btn = $('mpSave'); btn.disabled = true;
@@ -1309,6 +1361,7 @@ async function openOrder(id) {
     if (!PRODUCTS.length) await fetchCaches();
     curOrderId = id;
     const o = await api('/api/admin/orders/' + id);
+    DISC_BASE.p = Number(o.subtotal || 0);   // el % del descuento se calcula sobre el subtotal de productos
     $('orderBody').innerHTML = orderModalHtml(o);
     openModal('orderModal');
     omRenderItems(o.items);
@@ -1338,14 +1391,16 @@ function orderModalHtml(o) {
 <div class="vlines" style="overflow-x:auto"><div class="ogrid vgh"><span>Producto</span><span>Fecha</span><span>Cant.</span><span>Precio</span><span>Total</span><span></span></div><div id="omRows"></div></div>
 <div class="actions"><button class="btn" onclick="omAddRow(true)">+ Producto</button></div>
 <div style="display:flex;gap:18px;justify-content:flex-end;font-weight:800;margin:8px 0" id="omTotals">
-  <span>Total: ${money(o.total)}</span><span>Abonado: ${money(o.paid)}</span><span>Saldo: ${money(o.balance)}</span>
+  ${Number(o.discount) > 0 ? `<span>Subtotal: ${money(o.subtotal)}</span><span>Descuento: −&nbsp;${money(o.discount)}</span>` : ''}<span>Total: ${money(o.total)}</span><span>Abonado: ${money(o.paid)}</span><span>Saldo: ${money(o.balance)}</span>
 </div>
 <h3>Abonos</h3>
 ${o.payments.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Medio</th><th>Referencia</th><th>Nota</th><th>Valor</th><th></th></tr></thead><tbody>${o.payments.map(p => `<tr><td>${esc(p.payment_date)}</td><td>${esc(p.method || '')}</td><td>${esc(p.reference || '')}</td><td>${esc(p.note || '')}</td><td>${money(p.amount)}</td><td class="acts"><button class="btn danger" onclick="delPayment('${p.id}','${o.id}')">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Sin abonos registrados.</p>'}
+${(o.discounts || []).length ? `<h3>Descuentos aplicados</h3><div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Porcentaje</th><th>Nota</th><th>Valor</th><th></th></tr></thead><tbody>${o.discounts.map(d => `<tr><td>${esc(d.discount_date)}</td><td>${d.percent ? esc(Number(d.percent) + '%') : '—'}</td><td>${esc(d.note || '')}</td><td>− ${money(d.amount)}</td><td class="acts"><button class="btn danger" onclick="delDiscount('${d.id}', () => { openOrder('${o.id}'); loadOrders(); })">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
 <div class="fgrid" style="margin-top:10px">
-  <div class="field"><label>Valor del abono</label><input id="pAmount" type="number" min="0"></div>
-  <div class="field"><label>Medio</label><select id="pMethod">${['Bre-b', 'Transferencia', 'Nequi', 'Daviplata', 'Efectivo', 'Tarjeta', 'Otro'].map(m => `<option>${m}</option>`).join('')}</select></div>
-  <div class="field"><label>Referencia * (de la app del banco)</label><input id="pRef" required placeholder="Obligatoria"></div>
+  <div class="field"><label id="pAmountLbl">Valor del abono</label><input id="pAmount" type="number" min="0"></div>
+  ${pctField('p')}
+  <div class="field"><label>Medio</label><select id="pMethod" onchange="discountUI('p')">${['Bre-b', 'Transferencia', 'Nequi', 'Daviplata', 'Efectivo', 'Tarjeta', 'Otro', DISCOUNT].map(m => `<option>${m}</option>`).join('')}</select></div>
+  <div class="field" id="pRefWrap"><label>Referencia * (de la app del banco)</label><input id="pRef" required placeholder="Obligatoria"></div>
   <div class="field"><label>Fecha</label><input id="omPayDate" type="date" value="${today()}"></div>
   <div class="field"><label>&nbsp;</label><button class="btn primary" onclick="addOrderPayment('${o.id}')">Registrar abono</button></div>
 </div>`;
@@ -1431,6 +1486,14 @@ async function delOrderItem(orderId, itemId) {
   catch (e) { toast('⚠ ' + e.message); }
 }
 async function addOrderPayment(orderId) {
+  if (isDiscount('p')) {   // nota crédito: no es dinero recibido, no pide referencia
+    if (!discountOk('p')) return;
+    try {
+      const r = await api('/api/admin/orders/' + orderId + '/discounts', { method: 'POST', body: discountBody('p', $('omPayDate').value || null) });
+      toast('✔ Descuento de ' + money(r.amount) + ' aplicado'); openOrder(orderId); loadOrders();
+    } catch (e) { toast('⚠ ' + e.message); }
+    return;
+  }
   const amount = Number($('pAmount').value) || 0;
   if (amount <= 0) return toast('⚠ Indica un valor mayor a 0');
   if (!refOk($('pRef').value)) { $('pRef').focus(); return toast('⚠ ' + REF_HELP); }
@@ -1797,7 +1860,12 @@ async function generateInvoice(orderId) {
     });
     let ay = doc.lastAutoTable.finalY + 8;
     setBodyFont('normal'); doc.setFontSize(10); doc.setTextColor(...dark);
-    doc.text('Total pedido:', 150, ay); doc.text(pdfMoney(o.total), 196, ay, { align: 'right' });
+    if (Number(o.discount) > 0) {   // descuento / nota crédito: subtotal de productos − descuento = total
+    doc.text('Subtotal:', 150, ay); doc.text(pdfMoney(o.subtotal), 196, ay, { align: 'right' });
+    doc.text('Descuento:', 150, ay + 6); doc.text('- ' + pdfMoney(o.discount), 196, ay + 6, { align: 'right' });
+    ay += 12;
+  }
+  doc.text('Total pedido:', 150, ay); doc.text(pdfMoney(o.total), 196, ay, { align: 'right' });
     doc.text('Total abonado:', 150, ay + 6); doc.text(pdfMoney(o.paid), 196, ay + 6, { align: 'right' });
     doc.setDrawColor(...green); doc.line(150, ay + 9, 196, ay + 9);
     setBodyFont('bold'); doc.setFontSize(12); doc.setTextColor(...red);
@@ -2509,6 +2577,7 @@ async function loadVentaView() {
   st.onchange = () => { VSTATUS_MANUAL = true; };
   if (!VSTATUS_MANUAL) st.value = 'apartada';
   $('vPayAmount').oninput = calcVentaTotal;
+  DISC_BASE.vPay = () => { let t = 0; $('vRows').querySelectorAll('.vrow').forEach(r => { if (r._sel) t += (parseInt(r.querySelector('.vq').value) || 0) * (Number(r.querySelector('.vpr').value) || 0); }); return t; };
   calcVentaTotal();
 }
 
@@ -2683,7 +2752,7 @@ function calcVentaTotal() {
 }
 
 function clearVenta() {
-  $('vClient').value = ''; $('vRows').innerHTML = ''; $('vPayAmount').value = '0'; $('vPayRef').value = ''; $('vNotes').value = '';
+  $('vClient').value = ''; $('vRows').innerHTML = ''; $('vPayAmount').value = '0'; $('vPayRef').value = ''; $('vNotes').value = ''; $('vPayPct').value = ''; $('vPayMethod').selectedIndex = 0; discountUI('vPay');
   VSTATUS_MANUAL = false; $('vStatus').value = 'apartada'; $('vPayMethod').selectedIndex = 0; $('vDate').value = today(); $('vPayDate').value = today();
   vClose(); ventaMsg('Nuevo pedido'); loadVentaView();
 }
@@ -2698,7 +2767,7 @@ async function saveVenta() {
   const wanted = $('vStatus').value;
   if (rows.some(r => !(parseInt(r.querySelector('.vq').value) >= 1))) return toast('⚠ Revisa las cantidades');
   // Se valida ANTES de crear el pedido: si el abono fallara después, el pedido quedaría creado a medias
-  if (payAmount > 0 && !refOk($('vPayRef').value)) { $('vPayRef').focus(); return toast('⚠ ' + REF_HELP); }
+  if (payAmount > 0 && !isDiscount('vPay') && !refOk($('vPayRef').value)) { $('vPayRef').focus(); return toast('⚠ ' + REF_HELP); }
   const btn = document.querySelector('#view-ventas .vfoot button.primary');
   if (btn) btn.disabled = true;
   ventaMsg('Guardando…');
@@ -2713,7 +2782,9 @@ async function saveVenta() {
     }
     let cur = 'apartada';   // el pedido nace Apartada
     if (payAmount > 0) {
-      const pr = await apiPayment(`/api/admin/orders/${orderId}/payments`, { method: 'POST', body: { amount: payAmount, method: $('vPayMethod').value, reference: $('vPayRef').value, note: notes || undefined, payment_date: $('vPayDate').value || today() } });
+      const pr = isDiscount('vPay')   // «Descuento aplicado»: nota crédito sobre el pedido recién creado
+        ? await api(`/api/admin/orders/${orderId}/discounts`, { method: 'POST', body: { ...discountBody('vPay', $('vPayDate').value || today()), note: notes || undefined } })
+        : await apiPayment(`/api/admin/orders/${orderId}/payments`, { method: 'POST', body: { amount: payAmount, method: $('vPayMethod').value, reference: $('vPayRef').value, note: notes || undefined, payment_date: $('vPayDate').value || today() } });
       if (pr && pr.new_status) cur = pr.new_status;   // si el abono cubre el total, el servidor ya lo pasó a Pagada
     }
     if (wanted !== 'apartada' && wanted !== cur) await api(`/api/admin/orders/${orderId}`, { method: 'PUT', body: { status: wanted } });

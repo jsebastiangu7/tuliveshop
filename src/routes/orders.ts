@@ -369,12 +369,15 @@ router.get('/:id/invoice', authenticate, requireRole('client'), async (req: Auth
     const { rows: payments } = await pool.query(
       `SELECT payment_date, method, reference, note, amount::float AS amount
        FROM payments WHERE order_id = $1 ORDER BY payment_date, created_at`, [o.id]);
+    const { rows: discounts } = await pool.query(
+      `SELECT to_char(discount_date, 'YYYY-MM-DD') AS discount_date, amount::float AS amount, percent::float AS percent, note
+         FROM order_discounts WHERE order_id = $1 ORDER BY discount_date, created_at`, [o.id]);
     const { rows: [cl] } = await pool.query(
       `SELECT name, whatsapp, city, address FROM users WHERE id = $1`, [o.client_id]);
     const { rows: [st] } = await pool.query(
       `SELECT value FROM settings WHERE portfolio_id = $1 AND key = 'invoice_config'`, [o.portfolio_id]);
     const config = st && st.value ? JSON.parse(st.value) : {};
-    res.json({ order: o, items, payments, client: cl || {}, config, ...(await getOrderTotals(o.id)) });
+    res.json({ order: o, items, payments, discounts, client: cl || {}, config, ...(await getOrderTotals(o.id)) });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
 

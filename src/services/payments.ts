@@ -11,17 +11,10 @@ export const normRef = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^
 /** Mínimo de letras o números de una referencia (una de "0" o "na" no identifica ninguna transacción). */
 const MIN_REF_LEN = 4;
 
-/**
- * Referencias que PUEDEN repetirse en varios abonos (no son de una transacción bancaria única).
- * Regla del negocio: solo «PANDALA KAWAII». Se comparan como normRef (sin espacios ni mayúsculas).
- */
-const REPEATABLE_REFERENCES = new Set(['PANDALA KAWAII'].map(normRef));
-export const isRepeatableReference = (v: unknown) => REPEATABLE_REFERENCES.has(normRef(v));
-
 /** La referencia es OBLIGATORIA en todo abono que se registre o apruebe. Devuelve el error, o null si es válida. */
 export function referenceError(v: unknown): string | null {
   return normRef(v).length < MIN_REF_LEN
-    ? 'La referencia de la transacción es obligatoria (mínimo 4 letras o números). Cópiala de la app del banco, no del comprobante.'
+    ? 'La referencia de la transacción es obligatoria (mínimo 4 letras o números). Cópiala de la app del banco, no del comprobante. Para un descuento usa el medio «Descuento aplicado».'
     : null;
 }
 
@@ -39,7 +32,7 @@ export async function findDuplicateReference(
   db: Queryable, portfolioId: string, reference: unknown, excludePaymentId: string | null = null,
 ): Promise<string | null> {
   const ref = normRef(reference);
-  if (ref.length < MIN_REF_LEN || isRepeatableReference(ref)) return null;   // «PANDALA KAWAII» puede repetirse
+  if (ref.length < MIN_REF_LEN) return null;
   const { rows: [r] } = await db.query(
     `SELECT o.order_number FROM payments p JOIN orders o ON o.id = p.order_id
       WHERE p.portfolio_id = $1::uuid

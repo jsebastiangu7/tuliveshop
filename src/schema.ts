@@ -154,6 +154,33 @@ export async function ensureSchema() {
     const { rows: [d] } = await pool.query(`SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM orders GROUP BY portfolio_id, order_number HAVING COUNT(*) > 1) x`);
     console.error(`⚠ Hay ${d?.n ?? '?'} números de pedido repetidos: no se creó el índice único (${e.message}). Corrígelos y reinicia.`);
   }
+  // Descuentos / notas crédito sobre un pedido. NO son abonos: bajan el total del pedido (y las ventas),
+  // no cuentan como dinero cobrado. amount = valor en pesos; percent = % sobre el subtotal si se dio así.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS order_discounts (
+      id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      portfolio_id  UUID NOT NULL,
+      order_id      UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      amount        NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+      percent       NUMERIC(5,2) CHECK (percent IS NULL OR (percent > 0 AND percent <= 100)),
+      note          TEXT,
+      discount_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      created_by    UUID,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS order_discounts_order_idx ON order_discounts (order_id)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS order_discounts_pf_date_idx ON order_discounts (portfolio_id, discount_date)`);
+  // Total NETO de cada pedido (productos − descuentos). Todos los cálculos de total/saldo usan esta vista.
+  await pool.query(`
+    CREATE OR REPLACE VIEW order_net_totals AS
+    SELECT o.id AS order_id,
+           COALESCE(i.subtotal, 0) AS subtotal,
+           COALESCE(d.discount, 0) AS discount,
+           GREATEST(0, COALESCE(i.subtotal, 0) - COALESCE(d.discount, 0)) AS total,
+           COALESCE(i.units, 0) AS units
+      FROM orders o
+      LEFT JOIN (SELECT order_id, SUM(price * quantity) AS subtotal, SUM(quantity) AS units FROM order_items GROUP BY order_id) i ON i.order_id = o.id
+      LEFT JOIN (SELECT order_id, SUM(amount) AS discount FROM order_discounts GROUP BY order_id) d ON d.order_id = o.id`);
   // Vencimiento global de bolsitas en borrador (barrido cada minuto en index.ts)
   await pool.query(`CREATE INDEX IF NOT EXISTS orders_draft_expiry_idx ON orders (expires_at) WHERE status = 'draft'`);
   // Búsqueda de referencias de transacción repetidas (mismo criterio que normRef en services/payments.ts)

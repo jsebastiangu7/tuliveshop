@@ -36,7 +36,7 @@ async function availabilityMap(pf: string): Promise<Map<string, number>> {
 router.get('/dashboard', async (req: AuthRequest, res: Response) => {
   try {
     const pf = pfOf(req);
-    const { rows: [v] } = await pool.query(`SELECT COALESCE(SUM(t.total),0) AS ventas FROM (SELECT SUM(oi.price*oi.quantity) AS total FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.portfolio_id=$1 AND o.status NOT IN ('canceled','expired') GROUP BY o.id) t`, [pf]);
+    const { rows: [v] } = await pool.query(`SELECT COALESCE(SUM(t.total),0) AS ventas FROM orders o JOIN order_net_totals t ON t.order_id = o.id WHERE o.portfolio_id=$1 AND o.status NOT IN ('canceled','expired')`, [pf]);
     const { rows: [p] } = await pool.query(`SELECT COALESCE(SUM(pa.amount),0) AS abonos FROM payments pa JOIN orders o ON o.id = pa.order_id WHERE o.portfolio_id=$1 AND o.status <> 'canceled'`, [pf]);
     const { rows: [ab] } = await pool.query(`SELECT COUNT(*)::int AS n FROM orders WHERE portfolio_id=$1 AND status IN ('draft','pending_confirm','apartada','shipped')`, [pf]);
     const { rows: [rep] } = await pool.query(`SELECT COUNT(*)::int AS n FROM payment_reports WHERE portfolio_id=$1 AND status='pending'`, [pf]);
@@ -76,7 +76,13 @@ async function saleLines(pf: string, from: string, to: string) {
      LEFT JOIN categories c ON c.id = p.category_id
      LEFT JOIN kits k ON k.id = oi.kit_id
      WHERE o.portfolio_id = $1 AND o.status NOT IN ('canceled','expired')
-       AND (COALESCE(oi.added_at, o.created_at) AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3`, [pf, from, to]);
+       AND (COALESCE(oi.added_at, o.created_at) AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3
+     UNION ALL
+     -- Descuentos / notas crédito: restan a las ventas el día que se aplican (no son dinero cobrado)
+     SELECT d.discount_date::text AS d, o.id AS oid, o.client_id, u.name AS client_name, 0 AS qty, (-d.amount)::float AS venta, 0::float AS costo,
+            'Descuento aplicado' AS producto, 'Descuentos' AS categoria
+     FROM order_discounts d JOIN orders o ON o.id = d.order_id LEFT JOIN users u ON u.id = o.client_id
+     WHERE o.portfolio_id = $1 AND o.status NOT IN ('canceled','expired') AND d.discount_date BETWEEN $2 AND $3`, [pf, from, to]);
   return rows;
 }
 async function payRows(pf: string, from: string, to: string) {
@@ -124,14 +130,14 @@ router.get('/overview', async (req: AuthRequest, res: Response) => {
 
     const { rows: byStatus } = await pool.query(
       `SELECT o.status, COUNT(*)::int AS n, COALESCE(SUM(t.total),0)::float AS total
-       FROM orders o LEFT JOIN (SELECT order_id, SUM(price*quantity) AS total FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+       FROM orders o LEFT JOIN (SELECT order_id, total FROM order_net_totals) t ON t.order_id = o.id
        WHERE o.portfolio_id = $1 AND (o.created_at AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3 GROUP BY o.status`, [pf, from, to]);
     const { rows: [nc] } = await pool.query(
       `SELECT COUNT(*)::int AS n FROM users WHERE role='client' AND portfolio_id=$1 AND (created_at AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3`, [pf, from, to]);
     const byMethodMap = new Map<string, number>();
     cur.pays.forEach(r => byMethodMap.set(r.method, (byMethodMap.get(r.method) || 0) + r.amount));
     const catMap = new Map<string, number>();
-    cur.lines.forEach(r => catMap.set(r.categoria, (catMap.get(r.categoria) || 0) + r.venta));
+    cur.lines.filter(r => r.categoria !== 'Descuentos').forEach(r => catMap.set(r.categoria, (catMap.get(r.categoria) || 0) + r.venta));
 
     // Cartera por cobrar (foto de hoy, no depende del rango)
     const { rows: open } = await pool.query(
@@ -140,7 +146,7 @@ router.get('/overview', async (req: AuthRequest, res: Response) => {
               t.total::float AS total, COALESCE(pa.paid,0)::float AS paid
        FROM orders o
        LEFT JOIN users u ON u.id = o.client_id
-       JOIN (SELECT order_id, SUM(price*quantity) AS total FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+       JOIN (SELECT order_id, total FROM order_net_totals WHERE units > 0) t ON t.order_id = o.id
        LEFT JOIN (SELECT order_id, SUM(amount) AS paid FROM payments GROUP BY order_id) pa ON pa.order_id = o.id
        WHERE o.portfolio_id = $1 AND o.status NOT IN ('canceled','expired') AND t.total > COALESCE(pa.paid,0)`, [pf]);
     const aging = [{ label: '0-7 días', v: 0 }, { label: '8-15 días', v: 0 }, { label: '16-30 días', v: 0 }, { label: 'Más de 30 días', v: 0 }];
@@ -164,7 +170,7 @@ router.get('/overview', async (req: AuthRequest, res: Response) => {
       series, byStatus,
       byMethod: [...byMethodMap].map(([label, value]) => ({ label, value })),
       byCategory: [...catMap].map(([label, value]) => ({ label, value })),
-      topProducts: topBy(cur.lines, 'producto', 'producto', 8),
+      topProducts: topBy(cur.lines.filter(r => r.categoria !== 'Descuentos'), 'producto', 'producto', 8),   // los descuentos restan ventas, no son un producto
       topClients: topBy(cur.lines.filter(r => r.client_id), 'client_id', 'client_name', 8),
       aging, debts: debts.slice(0, 8), debtsAll: debts.slice(0, 500),
       alerts: { reportesPendientes: rep!.n, porEnviar: lg!.por_enviar, porVencer: ex!.n, stockBajo, agotados },
@@ -183,7 +189,7 @@ router.get('/export-data', async (req: AuthRequest, res: Response) => {
     const want = new Set(String(req.query.sections || '').split(',').filter(s => (EXPORT_SECTIONS as readonly string[]).includes(s)));
     if (!want.size) return res.status(400).json({ error: 'Selecciona al menos un tipo de dato' });
     const out: Record<string, any[]> = {};
-    const orderTotals = `LEFT JOIN (SELECT order_id, SUM(price*quantity) AS total, SUM(quantity) AS units FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+    const orderTotals = `LEFT JOIN (SELECT order_id, total, units FROM order_net_totals) t ON t.order_id = o.id
        LEFT JOIN (SELECT order_id, SUM(amount) AS paid FROM payments GROUP BY order_id) pa ON pa.order_id = o.id`;
 
     if (want.has('resumen')) {
@@ -221,7 +227,7 @@ router.get('/export-data', async (req: AuthRequest, res: Response) => {
         `SELECT u.name, u.whatsapp, u.email, u.city, u.address, u.status, (u.created_at AT TIME ZONE '${TZ}')::date::text AS registrado,
                 COALESCE(r.pedidos,0)::int AS pedidos, COALESCE(r.comprado,0)::float AS comprado, COALESCE(s.saldo,0)::float AS saldo
          FROM users u
-         LEFT JOIN (SELECT o.client_id, COUNT(DISTINCT o.id) AS pedidos, SUM(oi.price*oi.quantity) AS comprado FROM orders o JOIN order_items oi ON oi.order_id = o.id
+         LEFT JOIN (SELECT o.client_id, COUNT(DISTINCT o.id) AS pedidos, SUM(t.total) AS comprado FROM orders o JOIN order_net_totals t ON t.order_id = o.id AND t.units > 0
                     WHERE o.portfolio_id=$1 AND o.status NOT IN ('canceled','expired') AND (o.created_at AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3 GROUP BY o.client_id) r ON r.client_id = u.id
          LEFT JOIN (SELECT x.client_id, SUM(GREATEST(0, x.total - x.paid)) AS saldo FROM (
                       SELECT o.client_id, COALESCE(t.total,0) AS total, COALESCE(pa.paid,0) AS paid FROM orders o ${orderTotals}
@@ -247,7 +253,7 @@ router.get('/export-data', async (req: AuthRequest, res: Response) => {
         `SELECT o.order_number, (o.created_at AT TIME ZONE '${TZ}')::date::text AS fecha, u.name AS cliente, u.whatsapp, o.status, t.total::float AS total, COALESCE(pa.paid,0)::float AS paid,
                 ((now() AT TIME ZONE '${TZ}')::date - (o.created_at AT TIME ZONE '${TZ}')::date)::int AS age
          FROM orders o LEFT JOIN users u ON u.id = o.client_id
-         JOIN (SELECT order_id, SUM(price*quantity) AS total FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+         JOIN (SELECT order_id, total FROM order_net_totals WHERE units > 0) t ON t.order_id = o.id
          LEFT JOIN (SELECT order_id, SUM(amount) AS paid FROM payments GROUP BY order_id) pa ON pa.order_id = o.id
          WHERE o.portfolio_id = $1 AND o.status NOT IN ('canceled','expired') AND t.total > COALESCE(pa.paid,0) ORDER BY age DESC`, [pf]);
       out.cartera = rows.map(r => ({ Pedido: r.order_number, Fecha: r.fecha, 'Días abierta': r.age, Cliente: r.cliente || '', WhatsApp: decrypt(String(r.whatsapp || '')), Estado: r.status, Total: r.total, Abonado: r.paid, Saldo: r.total - r.paid }));
@@ -549,10 +555,10 @@ router.get('/clients', async (req: AuthRequest, res: Response) => {
          COALESCE(SUM(o.total),0) AS total, COALESCE(SUM(o.paid),0) AS paid, COUNT(o.id)::int AS orders
        FROM users u
        LEFT JOIN LATERAL (
-         SELECT o.id, COALESCE(SUM(oi.price*oi.quantity),0) AS total,
+         SELECT o.id, t.total,
            (SELECT COALESCE(SUM(pa.amount),0) FROM payments pa WHERE pa.order_id=o.id) AS paid
-         FROM orders o JOIN order_items oi ON oi.order_id=o.id
-         WHERE o.client_id=u.id AND o.status <> 'canceled' GROUP BY o.id
+         FROM orders o JOIN order_net_totals t ON t.order_id=o.id AND t.units > 0
+         WHERE o.client_id=u.id AND o.status <> 'canceled'
        ) o ON true
        WHERE u.role='client' AND u.portfolio_id=$1
        GROUP BY u.id ORDER BY u.name`, [pf]);
@@ -677,10 +683,10 @@ router.get('/orders', async (req: AuthRequest, res: Response) => {
     const { rows } = await pool.query(
       `SELECT o.id, o.client_id, o.order_number, o.status, o.notes, o.expires_at, o.created_at,
               u.name AS client_name, u.whatsapp AS client_whatsapp,
-              COALESCE(t.total,0)::float AS total, COALESCE(t.items_count,0)::int AS items_count, COALESCE(pa.paid,0)::float AS paid
+              COALESCE(t.total,0)::float AS total, COALESCE(t.subtotal,0)::float AS subtotal, COALESCE(t.discount,0)::float AS discount, COALESCE(t.items_count,0)::int AS items_count, COALESCE(pa.paid,0)::float AS paid
        FROM orders o
        LEFT JOIN users u ON u.id = o.client_id
-       LEFT JOIN (SELECT order_id, SUM(price*quantity) AS total, SUM(quantity) AS items_count FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+       LEFT JOIN (SELECT order_id, total, subtotal, discount, units AS items_count FROM order_net_totals) t ON t.order_id = o.id
        LEFT JOIN (SELECT order_id, SUM(amount) AS paid FROM payments GROUP BY order_id) pa ON pa.order_id = o.id
        WHERE o.portfolio_id=$1 AND ($2 = '' OR o.status=$2) AND ($3 = '' OR LOWER(o.order_number) LIKE '%'||$3||'%' OR LOWER(COALESCE(u.name,'')) LIKE '%'||$3||'%')
        ORDER BY o.created_at DESC LIMIT 500`, [pf, status, q]);
@@ -701,7 +707,10 @@ router.get('/orders/:id', async (req: AuthRequest, res: Response) => {
     if (!o) return res.status(404).json({ error: 'Pedido no encontrado' });
     const { rows: items } = await pool.query(`SELECT oi.id, oi.product_id, oi.kit_id, oi.quantity, oi.price, oi.added_at, p.name AS product_name, k.name AS kit_name FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id LEFT JOIN kits k ON k.id=oi.kit_id WHERE oi.order_id=$1 ORDER BY oi.added_at`, [o.id]);
     const { rows: payments } = await pool.query(`SELECT * FROM payments WHERE order_id=$1 ORDER BY payment_date, created_at`, [o.id]);
-    res.json({ ...o, items, payments, ...(await getOrderTotals(o.id)) });
+    const { rows: discounts } = await pool.query(
+      `SELECT id, amount::float AS amount, percent::float AS percent, note, to_char(discount_date, 'YYYY-MM-DD') AS discount_date, created_at
+         FROM order_discounts WHERE order_id=$1 ORDER BY discount_date, created_at`, [o.id]);
+    res.json({ ...o, items, payments, discounts, ...(await getOrderTotals(o.id)) });
   } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
@@ -876,7 +885,16 @@ router.get('/payments', async (req: AuthRequest, res: Response) => {
        LEFT JOIN users u ON u.id = o.client_id
        WHERE pa.portfolio_id = $1
        ORDER BY pa.payment_date DESC, pa.created_at DESC LIMIT 50`, [pf]);
-    res.json(rows);
+    // Descuentos recientes en la misma lista (kind='discount'): no son dinero recibido, se marcan aparte
+    const { rows: disc } = await pool.query(
+      `SELECT d.id, d.order_id, d.amount::float AS amount, 'Descuento aplicado' AS method, d.percent::float AS percent, d.note,
+              to_char(d.discount_date, 'YYYY-MM-DD') AS payment_date, d.created_at, o.order_number, u.name AS client_name, 'discount' AS kind
+         FROM order_discounts d JOIN orders o ON o.id = d.order_id LEFT JOIN users u ON u.id = o.client_id
+        WHERE d.portfolio_id = $1 ORDER BY d.discount_date DESC, d.created_at DESC LIMIT 50`, [pf]);
+    const all = [...rows.map((r: any) => ({ ...r, kind: 'payment' })), ...disc]
+      .sort((a: any, b: any) => String(b.payment_date).localeCompare(String(a.payment_date)) || +new Date(b.created_at) - +new Date(a.created_at))
+      .slice(0, 50);
+    res.json(all);
   } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
@@ -942,6 +960,78 @@ router.delete('/payments/:id', async (req: AuthRequest, res: Response) => {
     }
     res.json({ ok: true, new_status: newStatus, ...totals });
   } catch (e: any) { serverError(res, e, 'Error del servidor'); }
+});
+
+/* ─────────────── Descuentos / notas crédito ───────────────
+   Se registran desde el formulario de abonos («Descuento aplicado»), pero NO son abonos:
+   bajan el total del pedido y las ventas; no cuentan como dinero cobrado ni exigen referencia bancaria.
+   Se da en porcentaje (sobre el subtotal de productos) o en pesos. Máximo: el saldo pendiente. */
+async function syncPaidStatus(db: any, orderId: string, pf: string) {
+  const t = await getOrderTotals(orderId, db);
+  const { rows: [o] } = await db.query(`SELECT status FROM orders WHERE id=$1`, [orderId]);
+  let status = o?.status;
+  // subtotal (no total): un descuento del 100% deja el total en 0 y el pedido igual queda Pagado (no vence)
+  if (o && t.subtotal > 0 && t.balance <= 0 && ['draft', 'pending_confirm', 'apartada'].includes(o.status)) {
+    status = 'paid';
+    await db.query(`UPDATE orders SET status='paid', expires_at=NULL, updated_at=NOW() WHERE id=$1`, [orderId]);
+    await ensureShipmentFor(orderId, pf, db);
+  } else if (o && o.status === 'paid' && t.balance > 0) {
+    status = 'apartada';
+    await db.query(`UPDATE orders SET status='apartada', updated_at=NOW() WHERE id=$1`, [orderId]);
+  }
+  return { new_status: status, ...t };
+}
+
+router.post('/orders/:id/discounts', async (req: AuthRequest, res: Response) => {
+  const pf = pfOf(req);
+  const b = req.body || {};
+  const hasPct = b.percent !== undefined && b.percent !== null && String(b.percent).trim() !== '';
+  const pct = hasPct ? Number(b.percent) : null;
+  if (hasPct && !(Number.isFinite(pct) && pct! > 0 && pct! <= 100)) return res.status(400).json({ error: 'El porcentaje debe ser mayor que 0 y máximo 100' });
+  if (!hasPct && !(Number(b.amount) > 0)) return res.status(400).json({ error: 'Indica el porcentaje o el monto del descuento' });
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? String(b.date) : null;
+  const note = String(b.note ?? '').trim().slice(0, 200) || null;
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const { rows: [order] } = await db.query(`SELECT * FROM orders WHERE id=$1 AND portfolio_id=$2 FOR UPDATE`, [req.params.id, pf]);
+    if (!order) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Pedido no encontrado' }); }
+    if (['canceled', 'expired'].includes(order.status)) { await db.query('ROLLBACK'); return res.status(400).json({ error: 'Pedido cerrado' }); }
+    const t = await getOrderTotals(order.id, db);
+    // El porcentaje se calcula en el servidor sobre el subtotal de productos (redondeado a pesos)
+    const amount = hasPct ? Math.round(t.subtotal * pct! / 100) : Math.round(Number(b.amount));
+    if (!(amount > 0)) { await db.query('ROLLBACK'); return res.status(400).json({ error: 'El descuento resulta en $0: revisa el porcentaje o el monto' }); }
+    if (amount > t.balance + 0.5) {
+      await db.query('ROLLBACK');
+      return res.status(400).json({ error: `El descuento (${Math.round(amount)}) supera el saldo pendiente del pedido (${Math.round(t.balance)})` });
+    }
+    await db.query(
+      `INSERT INTO order_discounts (portfolio_id, order_id, amount, percent, note, discount_date, created_by)
+       VALUES ($1,$2,$3,$4,$5,COALESCE($6::date, CURRENT_DATE),$7)`,
+      [pf, order.id, amount, pct, note, date, req.user!.id]);
+    const out = await syncPaidStatus(db, order.id, pf);
+    await db.query('COMMIT');
+    res.json({ ok: true, amount, ...out });
+  } catch (e: any) {
+    try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    serverError(res, e, 'Error al aplicar el descuento');
+  } finally { db.release(); }
+});
+
+router.delete('/discounts/:id', async (req: AuthRequest, res: Response) => {
+  const pf = pfOf(req);
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const { rows: [d] } = await db.query(`DELETE FROM order_discounts WHERE id=$1 AND portfolio_id=$2 RETURNING order_id`, [req.params.id, pf]);
+    if (!d) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Descuento no encontrado' }); }
+    const out = await syncPaidStatus(db, d.order_id, pf);
+    await db.query('COMMIT');
+    res.json({ ok: true, ...out });
+  } catch (e: any) {
+    try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    serverError(res, e, 'Error al quitar el descuento');
+  } finally { db.release(); }
 });
 
 /* ─────────────── Logística ─────────────── */
@@ -1459,7 +1549,7 @@ router.post('/import-json', async (req: AuthRequest, res: Response) => {
       await client.query(`INSERT INTO payments (portfolio_id, order_id, amount, method, reference, note, payment_date) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [pf, oid, Number(p.valor) || 0, p.medio || 'Transferencia', p.referencia || null, p.nota || null, fecha]);
       counts.payments++;
     }
-    await client.query(`UPDATE orders o SET status='paid', expires_at=NULL WHERE o.portfolio_id=$1 AND o.status IN ('draft','apartada') AND (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id=o.id) > 0 AND (SELECT COALESCE(SUM(pa.amount),0) FROM payments pa WHERE pa.order_id=o.id) >= (SELECT COALESCE(SUM(oi.price*oi.quantity),0) FROM order_items oi WHERE oi.order_id=o.id)`, [pf]);
+    await client.query(`UPDATE orders o SET status='paid', expires_at=NULL WHERE o.portfolio_id=$1 AND o.status IN ('draft','apartada') AND (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id=o.id) > 0 AND (SELECT COALESCE(SUM(pa.amount),0) FROM payments pa WHERE pa.order_id=o.id) >= (SELECT total FROM order_net_totals WHERE order_id=o.id)`, [pf]);
     await client.query(`INSERT INTO shipments (portfolio_id, order_id, status) SELECT o.portfolio_id, o.id, CASE WHEN o.status IN ('shipped','delivered') THEN 'enviado' ELSE 'por_enviar' END FROM orders o WHERE o.portfolio_id=$1 AND o.status IN ('paid','shipped','delivered') AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.order_id=o.id)`, [pf]);
     if (st.orderNumbering) {
       await client.query(`UPDATE portfolios SET order_prefix=$2, order_start=$3, order_digits=$4 WHERE id=$1`, [pf, String(st.orderNumbering.prefix || 'BOL').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'BOL', Math.max(1, Number(st.orderNumbering.start) || 1), Math.min(8, Math.max(3, Number(st.orderNumbering.digits) || 5))]);

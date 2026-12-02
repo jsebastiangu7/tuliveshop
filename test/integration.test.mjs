@@ -323,7 +323,7 @@ test('errores: sin detalles internos, cuerpo grande rechazado y texto del client
   assert.equal(em.status, 400, 'correo con marcado rechazado');
 });
 
-test('la referencia es obligatoria; solo «PANDALA KAWAII» puede repetirse', async () => {
+test('la referencia es obligatoria y ninguna se repite sin advertencia', async () => {
   const o = await call(C1, 'POST', '/api/orders');
   await call(C1, 'POST', `/api/orders/${o.body.id}/items`, { product_id: PROD, quantity: 1 });
   const pay = (body) => call(ADMIN, 'POST', `/api/admin/orders/${o.body.id}/payments`, { amount: 1000, ...body });
@@ -335,22 +335,18 @@ test('la referencia es obligatoria; solo «PANDALA KAWAII» puede repetirse', as
   }
   assert.equal(Number(await one(`SELECT count(*) FROM payments WHERE order_id = $1`, [o.body.id])), 0);
 
-  // «PANDALA KAWAII» se repite sin advertencia, escrita de cualquier forma
-  for (const reference of ['PANDALA KAWAII', 'pandala kawaii', 'Pandala-Kawaii']) {
-    const r = await pay({ reference });
-    assert.equal(r.status, 200, `${reference}: ${r.body.error}`);
-  }
-  // Cualquier otra referencia sí advierte al repetirse
+  // «PANDALA KAWAII» ya no es excepción (los descuentos tienen su propio medio): se repite con advertencia
+  assert.equal((await pay({ reference: 'PANDALA KAWAII' })).status, 200);
+  assert.equal((await pay({ reference: 'pandala-kawaii' })).body.code, 'DUP_REFERENCE');
   assert.equal((await pay({ reference: 'BANCO-777888' })).status, 200);
   assert.equal((await pay({ reference: 'banco 777888' })).body.code, 'DUP_REFERENCE');
 
-  // Editar: no puede quedar sin referencia
+  // Editar: no puede quedar sin referencia (tampoco un abono antiguo sin ella)
   const pid = await one(`SELECT id FROM payments WHERE order_id = $1 ORDER BY created_at LIMIT 1`, [o.body.id]);
   assert.equal((await call(ADMIN, 'PUT', `/api/admin/payments/${pid}`, { amount: 1000, reference: '' })).status, 400);
-  // Edición de un abono antiguo sin referencia: exige ponerle una
   await pool.query(`UPDATE payments SET reference = NULL WHERE id = $1`, [pid]);
   assert.equal((await call(ADMIN, 'PUT', `/api/admin/payments/${pid}`, { amount: 900 })).status, 400);
-  assert.equal((await call(ADMIN, 'PUT', `/api/admin/payments/${pid}`, { amount: 900, reference: 'PANDALA KAWAII' })).status, 200);
+  assert.equal((await call(ADMIN, 'PUT', `/api/admin/payments/${pid}`, { amount: 900, reference: 'BANCO-NUEVA-55' })).status, 200);
 
   // Aprobar un reporte exige referencia; rechazar no
   await pool.query(`DELETE FROM payments WHERE order_id = $1`, [o.body.id]);
@@ -359,9 +355,8 @@ test('la referencia es obligatoria; solo «PANDALA KAWAII» puede repetirse', as
   let r = await call(ADMIN, 'POST', `/api/orders/reports/${rid}/resolve`, { decision: 'approve' });
   assert.equal(r.status, 400);
   assert.equal(await one(`SELECT status FROM payment_reports WHERE id = $1`, [rid]), 'pending', 'sin referencia no se aprueba');
-  r = await call(ADMIN, 'POST', `/api/orders/reports/${rid}/resolve`, { decision: 'approve', reference: 'PANDALA KAWAII' });
+  r = await call(ADMIN, 'POST', `/api/orders/reports/${rid}/resolve`, { decision: 'approve', reference: 'BANCO-REPORTE-1' });
   assert.equal(r.status, 200, r.body.error);
-  assert.equal(await one(`SELECT reference FROM payments WHERE order_id = $1`, [o.body.id]), 'PANDALA KAWAII');
 
   // (el cliente 2 cambió su PIN en otra prueba: su token anterior quedó revocado; se usa otro cliente)
   const c2 = tok(await one(`SELECT id FROM users WHERE name = 'Masivo 2'`), 'client', PA);
@@ -370,4 +365,79 @@ test('la referencia es obligatoria; solo «PANDALA KAWAII» puede repetirse', as
   await call(c2, 'POST', `/api/orders/${o2.body.id}/separar`, { amount: 20000 });
   const rid2 = await one(`SELECT id FROM payment_reports WHERE order_id = $1 AND status = 'pending'`, [o2.body.id]);
   assert.equal((await call(ADMIN, 'POST', `/api/orders/reports/${rid2}/resolve`, { decision: 'reject' })).status, 200, 'rechazar no pide referencia');
+});
+
+test('«Descuento aplicado»: baja el total, no es dinero cobrado y no pide referencia', async () => {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  const fin = async () => (await call(ADMIN, 'GET', `/api/admin/finance/summary?from=${today}&to=${today}`)).body;
+  const c3 = tok(await one(`SELECT id FROM users WHERE name = 'Masivo 3'`), 'client', PA);
+  await call(ADMIN, 'PUT', '/api/admin/settings', { max_qty_per_client: 10 });
+  const o = await call(c3, 'POST', '/api/orders');
+  await call(c3, 'POST', `/api/orders/${o.body.id}/items`, { product_id: PROD, quantity: 2 });   // 2 × 20.000 = 40.000
+  const before = await fin();
+  const disc = (body) => call(ADMIN, 'POST', `/api/admin/orders/${o.body.id}/discounts`, body);
+
+  // Validaciones
+  assert.equal((await disc({})).status, 400);
+  assert.equal((await disc({ percent: 0 })).status, 400);
+  assert.equal((await disc({ percent: 150 })).status, 400);
+  assert.equal((await disc({ amount: 50000 })).status, 400, 'no puede superar el saldo');
+  assert.equal((await call(ADMIN_B, 'POST', `/api/admin/orders/${o.body.id}/discounts`, { amount: 1000 })).status, 404, 'otra tienda no');
+
+  // Por porcentaje: 10% de 40.000 = 4.000 (calculado en el servidor), sin referencia
+  let r = await disc({ percent: 10, amount: 999999 });
+  assert.equal(r.status, 200, r.body.error);
+  assert.equal(r.body.amount, 4000, 'el % manda y se calcula sobre el subtotal');
+  assert.equal(r.body.total, 36000);
+  assert.equal(r.body.balance, 36000);
+  // Por monto
+  r = await disc({ amount: 6000 });
+  assert.equal(r.body.subtotal, 40000);
+  assert.equal(r.body.discount, 10000);
+  assert.equal(r.body.balance, 30000);
+  assert.equal(Number(await one(`SELECT count(*) FROM payments WHERE order_id = $1`, [o.body.id])), 0, 'no se registró como abono');
+
+  // Finanzas: las ventas bajan 10.000 y lo cobrado NO sube
+  const after = await fin();
+  assert.equal(Math.round(after.ventas - before.ventas), -10000, 'las ventas bajan exactamente lo descontado');
+  assert.equal(after.cobrado, before.cobrado);
+
+  // Lo ve el cliente (bolsita y factura) y aparece en la lista de pedidos del panel
+  const mine = (await call(c3, 'GET', '/api/orders/mine')).body.find(x => x.id === o.body.id);
+  assert.equal(mine.total, 30000); assert.equal(mine.discount, 10000);
+  const inv = (await call(c3, 'GET', `/api/orders/${o.body.id}/invoice`)).body;
+  assert.equal(inv.discounts.length, 2); assert.equal(inv.balance, 30000);
+  const list = (await call(ADMIN, 'GET', '/api/admin/orders')).body.find(x => x.id === o.body.id);
+  assert.equal(list.total, 30000); assert.equal(list.balance, 30000);
+
+  // Descuento por el saldo completo → queda Pagada (con ficha de envío); quitarlo la devuelve a Apartada
+  r = await disc({ amount: 30000 });
+  assert.equal(r.body.new_status, 'paid');
+  assert.equal(Number(await one(`SELECT count(*) FROM shipments WHERE order_id = $1`, [o.body.id])), 1);
+  const did = (await call(ADMIN, 'GET', `/api/admin/orders/${o.body.id}`)).body.discounts.at(-1).id;
+  r = await call(ADMIN, 'DELETE', `/api/admin/discounts/${did}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.new_status, 'apartada');
+  assert.equal(r.body.balance, 30000);
+  const recent = (await call(ADMIN, 'GET', '/api/admin/payments')).body;
+  assert.ok(recent.some(x => x.kind === 'discount' && x.order_id === o.body.id), 'aparece en «Últimos abonos» marcado como descuento');
+});
+
+test('script: los abonos antiguos «PANDALA KAWAII» se convierten en descuentos (solo con --apply)', async () => {
+  const c4 = tok(await one(`SELECT id FROM users WHERE name = 'Masivo 4'`), 'client', PA);
+  const o = await call(c4, 'POST', '/api/orders');
+  await call(c4, 'POST', `/api/orders/${o.body.id}/items`, { product_id: PROD, quantity: 1 });
+  await pool.query(`INSERT INTO payments (portfolio_id, order_id, amount, method, reference, payment_date) VALUES ($1, $2, 5000, 'Otro', 'Pandala Kawaii', CURRENT_DATE)`, [PA, o.body.id]);
+  const balBefore = (await call(ADMIN, 'GET', `/api/admin/orders/${o.body.id}`)).body.balance;
+  const env = { ...process.env, DATABASE_URL: '', DB_HOST: dbUrl.hostname, DB_PORT: dbUrl.port || '5432', DB_USER: decodeURIComponent(dbUrl.username), DB_PASSWORD: decodeURIComponent(dbUrl.password), DB_NAME: dbUrl.pathname.slice(1), DB_SSL: 'false' };
+  const run = (args) => new Promise((res) => { const p = spawn(process.execPath, ['--import', 'tsx', 'scripts/convert-pk-payments.ts', ...args], { env }); let out = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d); p.on('close', code => res({ code, out })); });
+  let r = await run([]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /No se cambió nada/);
+  assert.ok(Number(await one(`SELECT count(*) FROM payments WHERE reference ILIKE 'pandala%'`)) >= 1, 'sin --apply no cambia');
+  r = await run(['--apply']);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(Number(await one(`SELECT count(*) FROM payments WHERE regexp_replace(lower(reference), '[^a-z]', '', 'g') = 'pandalakawaii'`)), 0);
+  assert.equal(Number(await one(`SELECT count(*) FROM order_discounts WHERE order_id = $1`, [o.body.id])), 1);
+  assert.equal((await call(ADMIN, 'GET', `/api/admin/orders/${o.body.id}`)).body.balance, balBefore, 'el saldo no cambia');
 });

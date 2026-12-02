@@ -21,10 +21,12 @@ Se leen de `.env` (ver `.env.example`). **Nunca subas `.env` a Git.**
 
 | Variable | Obligatoria | Descripción |
 |---|---|---|
-| `DATABASE_URL` | Sí (o `DB_*`) | Cadena de conexión de PostgreSQL. Si está definida, se usa siempre con SSL (`rejectUnauthorized: false`). |
+| `DATABASE_URL` | Sí (o `DB_*`) | Cadena de conexión de PostgreSQL. Si está definida, se usa siempre con SSL. |
+| `DB_SSL_STRICT` | No | `true` verifica el certificado de la base (recomendado; Neon usa certificados públicos). Sin definir: cifrada pero sin verificar. `DB_CA_CERT` (PEM) si el proveedor usa una autoridad propia. |
+| `ENCRYPTION_KEY` | Para documentos | Cifra las cédulas de los administradores (AES-256-GCM). Sin ella no se aceptan documentos nuevos. **No la pierdas ni la cambies**: los documentos guardados serían irrecuperables. |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Si no hay `DATABASE_URL` | Conexión local por partes. `DB_PORT` por defecto 5432. |
 | `DB_SSL` | No | `true` para usar SSL con las variables `DB_*`. |
-| `JWT_SECRET` | Sí | Firma los tokens de sesión (admin 7 días, cliente 30 días). Usa un valor largo y aleatorio. |
+| `JWT_SECRET` | Sí | Firma los tokens de sesión (admin 7 días, cliente 30 días). Usa un valor largo y aleatorio. Cambiar contraseña/PIN, restablecer el acceso o inactivar a un usuario cierra todas sus sesiones (`users.token_version`). |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` | Para recuperar acceso | Sin ellas, `/api/auth/admin/forgot-password` y `/api/auth/client/forgot-pin` responden 503. |
 | `SMTP_PORT` | No | Por defecto 465. |
 | `SMTP_SECURE` | No | `true` = TLS implícito (465); `false` = conexión en claro con STARTTLS si el servidor lo ofrece (587, 2525…). Si no se define: TLS implícito en todo puerto salvo 587 (comportamiento anterior). |

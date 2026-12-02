@@ -1,21 +1,18 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import nodemailer from 'nodemailer';
 import { pool } from '../db.js';
 import { validate } from '../middleware/validate.js';
 import { adminLoginSchema, clientLoginSchema, clientRegisterSchema } from '../validations/auth.js';
 import { createHash, randomBytes } from 'node:crypto';
 import rateLimit from 'express-rate-limit';
+import { cleanText } from '../utils/text.js';
+import { signSession, verifySession, revokeSessions, forgetSessions, tokenOf } from '../middleware/auth.js';
 
 const router = Router();
 
-const sign = (u: any) => jwt.sign(
-  { id: u.id, role: u.role, portfolio_id: u.portfolio_id },
-  process.env.JWT_SECRET!,
-  { expiresIn: u.role === 'client' ? '30d' : '7d' }
-);
+const sign = (u: any) => signSession(u);
 
 /** TLS implícito: SMTP_SECURE=true/false manda; si no está definida, se mantiene lo de antes (todo menos 587). */
 export function smtpSecure(env: NodeJS.ProcessEnv = process.env) {
@@ -40,11 +37,11 @@ async function sendMail(to: string, subject: string, html: string) {
   await t.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, subject, html });
 }
 
-const authUser = (req: any) => {
-  const h = req.headers.authorization || '';
-  const tok = h.startsWith('Bearer ') ? h.slice(7) : (req.cookies?.token || null);
-  if (!tok) throw new Error('No autenticado');
-  return jwt.verify(tok, process.env.JWT_SECRET!) as any;
+/** Sesión vigente (firma, vencimiento, usuario activo y no revocada) o error 'No autenticado'. */
+const authUser = async (req: any) => {
+  const s = await verifySession(tokenOf(req));
+  if (!s) throw new Error('No autenticado');
+  return s;
 };
 
 /* ── Admin: login ── */
@@ -81,16 +78,30 @@ router.post('/admin/login', validate(adminLoginSchema), async (req: Request, res
   } catch (e: any) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
 
-/* ── Admin: cambiar contraseña ── */
+/* ── Admin: cambiar contraseña ──
+   Cierra TODAS las sesiones anteriores (otro equipo, un token robado) y entrega un token nuevo para esta. */
 router.post('/admin/change-password', async (req: Request, res: Response) => {
+  let u: any;
+  try { u = await authUser(req); } catch { return res.status(401).json({ error: 'No autenticado' }); }
   try {
-    const u = authUser(req);
     const np = String(req.body.new_password || '');
-    if (np.length < 6) return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
-    await pool.query(`UPDATE users SET password_hash=$2, must_change_password=FALSE WHERE id=$1`,
+    if (np.length < 8) return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
+    // Se exige la contraseña actual (una sesión robada no puede cambiarla y dejar fuera al dueño),
+    // salvo en el cambio obligatorio del primer ingreso.
+    const { rows: [cur] } = await pool.query(`SELECT password_hash, must_change_password FROM users WHERE id=$1`, [u.id]);
+    if (!cur) return res.status(401).json({ error: 'No autenticado' });
+    if (!cur.must_change_password && !(await bcrypt.compare(String(req.body.current_password || ''), cur.password_hash || '')))
+      return res.status(400).json({ error: 'La contraseña actual no es correcta' });
+    const { rows: [me] } = await pool.query(
+      `UPDATE users SET password_hash=$2, must_change_password=FALSE, token_version = token_version + 1
+        WHERE id=$1 RETURNING id, role, portfolio_id, token_version`,
       [u.id, await bcrypt.hash(np, 10)]);
-    res.json({ ok: true });
-  } catch (e: any) { res.status(401).json({ error: e.message || 'No autenticado' }); }
+    if (!me) return res.status(401).json({ error: 'No autenticado' });
+    forgetSessions([me.id]);
+    const token = sign(me);
+    res.cookie('token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 7 * 24 * 60 * 60 * 1000 });
+    res.json({ ok: true, token });
+  } catch (e: any) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
 
 /* ═══════════ Recuperación de acceso por enlace de un solo uso ═══════════
@@ -180,6 +191,7 @@ router.post('/reset/confirm', async (req: Request, res: Response) => {
     const hash = await bcrypt.hash(secret, 10);
     if (r.kind === 'admin') await pool.query(`UPDATE users SET password_hash=$2, must_change_password=FALSE WHERE id = ANY($1)`, [r.user_ids, hash]);
     else await pool.query(`UPDATE users SET pin_hash=$2, must_change_pin=FALSE WHERE id = ANY($1)`, [r.user_ids, hash]);
+    await revokeSessions(r.user_ids);   // quien tenía la sesión abierta (p. ej. quien robó la clave) queda fuera
     await pool.query(`UPDATE password_resets SET used_at=NOW() WHERE kind=$1 AND target=$2 AND used_at IS NULL`, [r.kind, r.target]);   // invalida otros enlaces pendientes
     res.json({ ok: true, kind: r.kind });
   } catch (e: any) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
@@ -261,7 +273,9 @@ router.post('/client/login', validate(clientLoginSchema), async (req: Request, r
 router.post('/client/register', validate(clientRegisterSchema), async (req: Request, res: Response) => {
   const db = await pool.connect();
   try {
-    const { name, whatsapp, email, pin, city, address } = req.body;
+    const { whatsapp, email, pin } = req.body;
+    const name = cleanText(req.body.name, 100), city = cleanText(req.body.city, 100), address = cleanText(req.body.address, 300);
+    if (name.length < 2) return res.status(400).json({ error: 'Escribe tu nombre completo' });
     const slugs: string[] = [...new Set<string>(req.body.portfolios?.length ? req.body.portfolios : [req.body.portfolio_slug])];
     const tel = digits(whatsapp);
     if (tel.length < 8) return res.status(400).json({ error: 'WhatsApp inválido' });
@@ -282,7 +296,7 @@ router.post('/client/register', validate(clientRegisterSchema), async (req: Requ
         `INSERT INTO users (portfolio_id, role, whatsapp, pin_hash, name, city, address, email, status)
          VALUES ($1,'client',$2,$3,$4,$5,$6,$7,'Activo')
          RETURNING id,name,whatsapp,city,address,email,role,portfolio_id`,
-        [st.id, tel, pinHash, String(name).trim(), city || null, address || null, em]);
+        [st.id, tel, pinHash, name, city || null, address || null, em]);
       created.push({ st, u });
     }
     await db.query('COMMIT');
@@ -328,10 +342,10 @@ router.post('/activate/confirm', async (req: Request, res: Response) => {
   try {
     const token = String(req.body.token || ''), pin = String(req.body.pin || '');
     const email = String(req.body.email || '').toLowerCase().trim();
-    const name = String(req.body.name || '').trim().slice(0, 120), city = String(req.body.city || '').trim().slice(0, 80), address = String(req.body.address || '').trim().slice(0, 200);
+    const name = cleanText(req.body.name, 120), city = cleanText(req.body.city, 80), address = cleanText(req.body.address, 200);
     if (!/^\d{6,8}$/.test(pin)) return res.status(400).json({ error: 'El PIN debe tener de 6 a 8 dígitos (solo números)' });
     if (weakPin(pin)) return res.status(400).json({ error: 'Ese PIN es muy fácil de adivinar. Elige otro (evita 123456 o 111111).' });
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) return res.status(400).json({ error: 'Escribe un correo válido: lo usarás para recuperar tu acceso.' });
+    if (!/^[^\s@<>"'`]+@[^\s@<>"'`]+\.[^\s@<>"'`]{2,}$/.test(email) || email.length > 120) return res.status(400).json({ error: 'Escribe un correo válido: lo usarás para recuperar tu acceso.' });
     if (!name) return res.status(400).json({ error: 'El nombre es obligatorio' });
     const hash = await bcrypt.hash(pin, 10);
     await db.query('BEGIN');
@@ -345,7 +359,9 @@ router.post('/activate/confirm', async (req: Request, res: Response) => {
     await db.query(`UPDATE users SET pin_hash=$2, must_change_pin=FALSE, email=$3, name=$4, city=NULLIF($5,''), address=NULLIF($6,'') WHERE whatsapp=$1 AND role='client'`,
       [me.whatsapp, hash, email, name, city, address]);
     await db.query(`UPDATE client_invites SET used_at=COALESCE(used_at,NOW()) WHERE user_id IN (SELECT id FROM users WHERE whatsapp=$1 AND role='client')`, [me.whatsapp]);
+    const { rows: mine } = await db.query(`SELECT id FROM users WHERE whatsapp=$1 AND role='client'`, [me.whatsapp]);
     await db.query('COMMIT');
+    await revokeSessions(mine.map((x: any) => x.id));   // PIN nuevo: se cierran las sesiones anteriores
     res.json({ ok: true });
   } catch (e: any) {
     try { await db.query('ROLLBACK'); } catch { /* sin transacción abierta */ }
@@ -357,7 +373,7 @@ router.post('/activate/confirm', async (req: Request, res: Response) => {
 /* ── Cliente: cambiar PIN (obligatorio en el primer ingreso): 6 a 8 dígitos ── */
 router.post('/client/change-pin', async (req: Request, res: Response) => {
   let u: any;
-  try { u = authUser(req); } catch (e: any) { return res.status(401).json({ error: 'No autenticado' }); }
+  try { u = await authUser(req); } catch (e: any) { return res.status(401).json({ error: 'No autenticado' }); }
   try {
     if (u.role !== 'client') return res.status(403).json({ error: 'Solo para clientes' });
     const np = String(req.body.new_pin || '');
@@ -381,7 +397,13 @@ router.post('/client/change-pin', async (req: Request, res: Response) => {
         }
       }
     }
-    res.json({ ok: true, updated });
+    // PIN nuevo: se cierran las sesiones anteriores de esas cuentas y se entregan tokens nuevos para este equipo
+    await revokeSessions(updated);
+    const { rows: fresh } = await pool.query(`SELECT id, role, portfolio_id, token_version FROM users WHERE id = ANY($1::uuid[])`, [updated]);
+    const tokens: Record<string, string> = {};
+    fresh.forEach((f: any) => { tokens[f.id] = sign(f); });
+    if (tokens[u.id]) res.cookie('token', tokens[u.id], COOKIE_OPTS);
+    res.json({ ok: true, updated, token: tokens[u.id], tokens });
   } catch (e: any) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
 
@@ -390,7 +412,7 @@ router.post('/client/change-pin', async (req: Request, res: Response) => {
    El WhatsApp no se edita aquí: es su llave de ingreso y de todas sus tiendas. */
 router.get('/client/me', async (req: Request, res: Response) => {
   let u: any;
-  try { u = authUser(req); } catch { return res.status(401).json({ error: 'No autenticado' }); }
+  try { u = await authUser(req); } catch { return res.status(401).json({ error: 'No autenticado' }); }
   try {
     if (u.role !== 'client') return res.status(403).json({ error: 'Solo para clientes' });
     const { rows: [me] } = await pool.query(`SELECT name, whatsapp, email, city, address FROM users WHERE id=$1 AND role='client'`, [u.id]);
@@ -401,15 +423,15 @@ router.get('/client/me', async (req: Request, res: Response) => {
 
 router.put('/client/me', async (req: Request, res: Response) => {
   let u: any;
-  try { u = authUser(req); } catch { return res.status(401).json({ error: 'No autenticado' }); }
+  try { u = await authUser(req); } catch { return res.status(401).json({ error: 'No autenticado' }); }
   try {
     if (u.role !== 'client') return res.status(403).json({ error: 'Solo para clientes' });
-    const name = String(req.body.name ?? '').trim();
+    const name = cleanText(req.body.name, 101);
     const email = String(req.body.email ?? '').trim().toLowerCase();
-    const city = String(req.body.city ?? '').trim();
-    const address = String(req.body.address ?? '').trim();
+    const city = cleanText(req.body.city, 101);
+    const address = cleanText(req.body.address, 301);
     if (name.length < 2 || name.length > 100) return res.status(400).json({ error: 'Escribe tu nombre completo' });
-    if (email && !/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: 'Correo electrónico inválido' });
+    if (email && (!/^[^\s@<>"'`]+@[^\s@<>"'`]+\.[^\s@<>"'`]{2,}$/.test(email) || email.length > 120)) return res.status(400).json({ error: 'Correo electrónico inválido' });
     if (city.length > 100 || address.length > 300) return res.status(400).json({ error: 'Ciudad o dirección demasiado largas' });
     const { rows: [me] } = await pool.query(`SELECT whatsapp FROM users WHERE id=$1 AND role='client'`, [u.id]);
     if (!me) return res.status(404).json({ error: 'Cuenta no encontrada' });
@@ -426,7 +448,7 @@ router.put('/client/me', async (req: Request, res: Response) => {
    Copia sus datos y su PIN actual a una fila nueva por tienda. Devuelve solo las tiendas agregadas. */
 router.post('/client/add-stores', async (req: Request, res: Response) => {
   let u: any;
-  try { u = authUser(req); } catch { return res.status(401).json({ error: 'No autenticado' }); }
+  try { u = await authUser(req); } catch { return res.status(401).json({ error: 'No autenticado' }); }
   const db = await pool.connect();
   try {
     if (u.role !== 'client') return res.status(403).json({ error: 'Solo para clientes' });

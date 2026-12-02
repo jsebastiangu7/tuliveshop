@@ -3,8 +3,9 @@ import { pool } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import type { AuthRequest } from '../middleware/auth.js';
 import { productAvailable, kitAvailable, lockProducts, kitProductIds, getOrderTotals, money, ensureShipmentFor, draftRules, clientUnpaidQty } from '../services/inventory.js';
+import type { Queryable } from '../services/inventory.js';
 import { emitAdmins, emitUser } from '../realtime.js';
-import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody } from '../services/payments.js';
+import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody, referenceError } from '../services/payments.js';
 import { pushToPortfolio, pushToUsers } from '../services/push.js';
 
 const router = Router();
@@ -17,14 +18,34 @@ async function expireStaleOrders(clientId: string) {
     [clientId]);
 }
 
-export async function nextOrderNumber(portfolioId: string): Promise<string> {
-  const { rows: [pf] } = await pool.query(
+/** Siguiente número de pedido de la tienda (solo lectura; para reservarlo usa withOrderNumber). */
+export async function nextOrderNumber(portfolioId: string, db: Queryable = pool): Promise<string> {
+  const { rows: [pf] } = await db.query(
     `SELECT order_prefix, order_digits, order_start FROM portfolios WHERE id = $1`, [portfolioId]);
-  const { rows: [mx] } = await pool.query(
+  const { rows: [mx] } = await db.query(
     `SELECT COALESCE(MAX(CAST(SUBSTRING(order_number FROM '([0-9]+)$') AS INTEGER)), 0) AS m
      FROM orders WHERE portfolio_id = $1`, [portfolioId]);
   const num = Math.max(Number(mx.m) + 1, pf.order_start);
   return `${pf.order_prefix}-${String(num).padStart(pf.order_digits, '0')}`;
+}
+
+/**
+ * Crea un pedido con número consecutivo SIN repetir: los pedidos de una misma tienda se numeran en fila
+ * (bloqueo por tienda dentro de la transacción). Antes, dos clientes creando bolsita a la vez en un live
+ * podían recibir el mismo número. `insert` recibe la transacción y el número, y hace el INSERT.
+ */
+export async function withOrderNumber<T>(portfolioId: string, insert: (db: Queryable, orderNumber: string) => Promise<T>): Promise<T> {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query(`SELECT pg_advisory_xact_lock(hashtext('order-number:' || $1::text))`, [portfolioId]);
+    const result = await insert(db, await nextOrderNumber(portfolioId, db));
+    await db.query('COMMIT');
+    return result;
+  } catch (e) {
+    try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    throw e;
+  } finally { db.release(); }
 }
 
 // ── Cliente: sus bolsitas ─────────────────────────────
@@ -63,12 +84,18 @@ router.post('/', authenticate, requireRole('client'), async (req: AuthRequest, r
       [req.user!.id]);
     if (current) return res.json(current);
 
-    const order_number = await nextOrderNumber(req.user!.portfolio_id!);
     const { holdHours } = await draftRules(req.user!.portfolio_id!);
-    const { rows: [order] } = await pool.query(
-      `INSERT INTO orders (portfolio_id, client_id, order_number, status, expires_at)
-       VALUES ($1, $2, $3, 'draft', NOW() + ($4 || ' hours')::interval) RETURNING *`,
-      [req.user!.portfolio_id, req.user!.id, order_number, String(holdHours)]);
+    const order = await withOrderNumber(req.user!.portfolio_id!, async (db, order_number) => {
+      // Re-chequeo dentro del bloqueo: un doble toque no crea dos bolsitas
+      const { rows: [again] } = await db.query(
+        `SELECT * FROM orders WHERE client_id = $1 AND status IN ('draft','pending_confirm','apartada') ORDER BY created_at ASC LIMIT 1`, [req.user!.id]);
+      if (again) return again;
+      const { rows: [o] } = await db.query(
+        `INSERT INTO orders (portfolio_id, client_id, order_number, status, expires_at)
+         VALUES ($1, $2, $3, 'draft', NOW() + ($4 || ' hours')::interval) RETURNING *`,
+        [req.user!.portfolio_id, req.user!.id, order_number, String(holdHours)]);
+      return o;
+    });
     res.json(order);
   } catch (e) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
@@ -342,12 +369,15 @@ router.get('/:id/invoice', authenticate, requireRole('client'), async (req: Auth
     const { rows: payments } = await pool.query(
       `SELECT payment_date, method, reference, note, amount::float AS amount
        FROM payments WHERE order_id = $1 ORDER BY payment_date, created_at`, [o.id]);
+    const { rows: discounts } = await pool.query(
+      `SELECT to_char(discount_date, 'YYYY-MM-DD') AS discount_date, amount::float AS amount, percent::float AS percent, note
+         FROM order_discounts WHERE order_id = $1 ORDER BY discount_date, created_at`, [o.id]);
     const { rows: [cl] } = await pool.query(
       `SELECT name, whatsapp, city, address FROM users WHERE id = $1`, [o.client_id]);
     const { rows: [st] } = await pool.query(
       `SELECT value FROM settings WHERE portfolio_id = $1 AND key = 'invoice_config'`, [o.portfolio_id]);
     const config = st && st.value ? JSON.parse(st.value) : {};
-    res.json({ order: o, items, payments, client: cl || {}, config, ...(await getOrderTotals(o.id)) });
+    res.json({ order: o, items, payments, discounts, client: cl || {}, config, ...(await getOrderTotals(o.id)) });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
 
@@ -375,6 +405,11 @@ router.post('/reports/:id/resolve', authenticate, requireRole('admin', 'super_ad
   if (!['approve', 'reject'].includes(decision)) return res.status(400).json({ error: 'Decisión inválida' });
   const reference = String(req.body?.reference ?? '').trim().slice(0, 120);
   const allowDup = req.body?.allow_duplicate_reference === true;
+  // Aprobar exige la referencia de la transacción (copiada de la app del banco). Rechazar no.
+  if (decision === 'approve') {
+    const refErr = referenceError(reference);
+    if (refErr) return res.status(400).json({ error: refErr });
+  }
 
   const db = await pool.connect();
   let report: any, newStatus = '';
@@ -392,7 +427,7 @@ router.post('/reports/:id/resolve', authenticate, requireRole('admin', 'super_ad
 
     if (decision === 'approve') {
       await lockPortfolioPayments(db, report.portfolio_id);
-      if (reference && !allowDup) {
+      if (!allowDup) {
         const dup = await findDuplicateReference(db, report.portfolio_id, reference);
         if (dup) {
           await db.query('ROLLBACK');
@@ -405,7 +440,7 @@ router.post('/reports/:id/resolve', authenticate, requireRole('admin', 'super_ad
       await db.query(
         `INSERT INTO payments (portfolio_id, order_id, amount, method, reference, payment_date)
          VALUES ($1::uuid, $2::uuid, $3::numeric, 'Bre-b', $4, CURRENT_DATE)`,
-        [report.portfolio_id, report.order_id, String(report.amount), reference || `Reporte ${String(report.id).slice(0, 8)}`]);
+        [report.portfolio_id, report.order_id, String(report.amount), reference]);
       const totals = await getOrderTotals(report.order_id, db);
       newStatus = totals.balance <= 0 ? 'paid' : 'apartada';
       await db.query(

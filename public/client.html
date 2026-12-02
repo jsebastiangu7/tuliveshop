@@ -323,7 +323,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 <div id="toast" class="toast"></div>
 
 <script src="/wallets.js?v=1"></script>
-<script src="/client-invoice.js"></script>
+<script src="/client-invoice.js?v=2"></script>
 <script>
 let token = localStorage.getItem('pk_token') || '';
 let user = JSON.parse(localStorage.getItem('pk_user') || 'null');
@@ -476,9 +476,13 @@ function switchStore(newSlug) {
   location.href = '/client.html?t=' + encodeURIComponent(s.slug);
 }
 // Tras cambiar el PIN, las tiendas que el servidor actualizó ya no piden cambiarlo otra vez
-function markPinChanged(ids) {
+function markPinChanged(ids, tokens) {
+  tokens = tokens || {};
   const stores = getStores();
-  stores.forEach(s => { if (ids.includes(s.user.id)) s.user.must_change_pin = false; });
+  stores.forEach(s => {
+    if (ids.includes(s.user.id)) s.user.must_change_pin = false;
+    if (tokens[s.user.id]) s.token = tokens[s.user.id];   // el PIN nuevo cierra las sesiones anteriores: se guardan los tokens nuevos
+  });
   localStorage.setItem('pk_stores', JSON.stringify(stores));
 }
 
@@ -596,7 +600,7 @@ async function loadOrders(quiet) {
         <table><thead><tr><th>Producto</th><th>Cant.</th><th class="hm">Precio</th><th>Total</th><th></th></tr></thead><tbody>${items || '<tr><td colspan="5" style="text-align:center;color:var(--text-muted)">Sin productos</td></tr>'}</tbody></table>
         ${cfmBar}
         <div class="totals">
-          <span>Total: ${money(o.total)}</span>
+          ${Number(o.discount) > 0 ? `<span>Descuento: − ${money(o.discount)}</span>` : ''}<span>Total: ${money(o.total)}</span>
           <span>Abonado: ${money(o.paid)}</span>
           <span class="saldo">Saldo: ${money(o.balance)}</span>
         </div>
@@ -788,7 +792,8 @@ async function changePin(e) {
   if (a !== b) { $('pinErr').textContent = 'Los PIN no coinciden'; return; }
   try {
     const r = await api('/api/auth/client/change-pin', { method: 'POST', body: { new_pin: a } });
-    markPinChanged(r.updated || []);
+    markPinChanged(r.updated || [], r.tokens);
+    if (r.token) { token = r.token; localStorage.setItem('pk_token', token); }
     $('pinModal').classList.remove('open');
     toast('✔ PIN actualizado');
     user.must_change_pin = false;

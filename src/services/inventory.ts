@@ -63,13 +63,19 @@ export async function kitProductIds(kitId: string, db: Queryable = pool): Promis
 }
 
 /** Totales de una bolsita */
+/**
+ * Totales de una bolsita. total = productos − descuentos (lo que el cliente debe pagar);
+ * subtotal = solo productos; discount = descuentos aplicados; paid = abonos (dinero recibido).
+ */
 export async function getOrderTotals(orderId: string, db: Queryable = pool) {
   const { rows: [t] } = await db.query(
-    `SELECT COALESCE(SUM(price * quantity),0)::float AS total FROM order_items WHERE order_id = $1`, [orderId]);
+    `SELECT COALESCE((SELECT SUM(price * quantity) FROM order_items WHERE order_id = $1), 0)::float AS subtotal,
+            COALESCE((SELECT SUM(amount) FROM order_discounts WHERE order_id = $1), 0)::float AS discount`, [orderId]);
   const { rows: [p] } = await db.query(
     `SELECT COALESCE(SUM(amount),0)::float AS paid FROM payments WHERE order_id = $1`, [orderId]);
-  const total = Number(t.total), paid = Number(p.paid);
-  return { total, paid, balance: Math.max(0, total - paid) };
+  const subtotal = Number(t.subtotal), discount = Number(t.discount), paid = Number(p.paid);
+  const total = Math.max(0, subtotal - discount);
+  return { subtotal, discount, total, paid, balance: Math.max(0, total - paid) };
 }
 
 export const money = (n: number) =>

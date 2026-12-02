@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { pool } from '../db.js';
-import { authenticate, requireRole } from '../middleware/auth.js';
+import { authenticate, requireRole, revokeSessions } from '../middleware/auth.js';
 import type { AuthRequest } from '../middleware/auth.js';
 import { wipeStoreMedia } from '../utils/media.js';
 import { clearHiddenCache } from '../utils/hidden.js';
+import { encryptDocument, decryptDocument, documentEncryptionReady } from '../utils/docCrypto.js';
+import { serverError } from '../utils/http.js';
 
 const router = Router();
 
@@ -22,6 +24,7 @@ function parseDoc(doc: any) {
   const buf = Buffer.from(b64, 'base64');
   if (!buf.length) throw new Error('El documento está vacío');
   if (buf.length > MAX_DOC) throw new Error('El documento supera los 5 MB');
+  if (!documentEncryptionReady()) throw new Error('No se puede guardar el documento: falta ENCRYPTION_KEY en el servidor (Render → Environment).');
   const name = String(doc.name || 'documento').replace(/[^\w.\- ]/g, '_').slice(0, 120);
   return { name, type, buf };
 }
@@ -30,7 +33,7 @@ async function saveDoc(db: any, userId: string, portfolioId: string, d: { name: 
   await db.query(`DELETE FROM admin_documents WHERE user_id = $1`, [userId]); // un documento vigente por administrador
   await db.query(
     `INSERT INTO admin_documents (user_id, portfolio_id, file_name, mime_type, size_bytes, data, consent_at, consent_version) VALUES ($1,$2,$3,$4,$5,$6,NOW(),$7)`,
-    [userId, portfolioId, d.name, d.type, d.buf.length, d.buf, DATA_POLICY_VERSION]);
+    [userId, portfolioId, d.name, d.type, d.buf.length, encryptDocument(d.buf), DATA_POLICY_VERSION]);   // cifrado en la base
 }
 
 // Todo lo de este archivo es exclusivo del Super administrador
@@ -106,7 +109,7 @@ router.post('/portfolios', async (req: AuthRequest, res) => {
   } catch (e: any) {
     try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
     console.error(e);
-    res.status(500).json({ error: 'No se pudo crear la tienda: ' + e.message });
+    serverError(res, e, 'No se pudo crear la tienda');
   } finally { db.release(); }
 });
 
@@ -175,7 +178,7 @@ router.delete('/portfolios/:id', async (req: AuthRequest, res) => {
   } catch (e: any) {
     await db.query('ROLLBACK').catch(() => {});
     console.error('ERROR borrar tienda:', e);
-    res.status(500).json({ error: 'No se pudo eliminar la tienda (no se borró nada): ' + (e.message || 'error') });
+    serverError(res, e, 'No se pudo eliminar la tienda (no se borró nada)');
   } finally { db.release(); }
 });
 
@@ -229,6 +232,7 @@ router.put('/admins/:id', async (req: AuthRequest, res) => {
        WHERE id = $1 AND role = 'admin' RETURNING id, name, email, status`,
       [req.params.id, name !== undefined ? String(name).trim() : null, status !== undefined ? status : null, hash]);
     if (!u) return res.status(404).json({ error: 'Administrador no encontrado' });
+    if (password !== undefined || status !== undefined) await revokeSessions([u.id]);   // clave nueva o inactivo: fuera de todas sus sesiones
     res.json(u);
   } catch (e) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
@@ -265,7 +269,7 @@ router.get('/admins/:id/document', async (req: AuthRequest, res) => {
     res.setHeader('Content-Type', d.mime_type);
     res.setHeader('Content-Disposition', `inline; filename="${String(d.file_name).replace(/"/g, '')}"`);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.send(d.data);
+    res.send(decryptDocument(d.data));
   } catch (e) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
 

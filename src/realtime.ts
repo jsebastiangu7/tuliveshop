@@ -1,5 +1,5 @@
 import type { Server as SocketServer, Socket } from 'socket.io';
-import jwt from 'jsonwebtoken';
+import { verifySession } from './middleware/auth.js';
 
 /**
  * Tiempo real con salas separadas (antes cualquiera podía unirse a la sala de cualquier tienda
@@ -27,20 +27,20 @@ function cookieToken(header: string | undefined): string | null {
   try { return decodeURIComponent(m[1]!); } catch { return null; }
 }
 
-function sessionOf(socket: Socket): { id: string; role: string; portfolio_id: string | null } | null {
+async function sessionOf(socket: Socket) {
   const auth = socket.handshake.auth as Record<string, unknown> | undefined;
   const token = (typeof auth?.token === 'string' && auth.token) || cookieToken(socket.handshake.headers.cookie);
-  if (!token) return null;
-  try {
-    const d = jwt.verify(token, process.env.JWT_SECRET as string) as any;
-    return d && d.id ? { id: String(d.id), role: String(d.role), portfolio_id: d.portfolio_id ? String(d.portfolio_id) : null } : null;
-  } catch { return null; }
+  try { return await verifySession(token); } catch { return null; }   // misma verificación que la API (incluye revocación)
 }
 
 export function setupRealtime(server: SocketServer) {
   io = server;
-  server.on('connection', (socket) => {
-    const s = sessionOf(socket);
+  server.on('connection', async (socket) => {
+    // Primero se registra el canal público (sin esperar a la base) y luego las salas privadas
+    socket.on('join-portfolio', (portfolioId: unknown) => {
+      if (typeof portfolioId === 'string' && UUID_RE.test(portfolioId)) socket.join(room.store(portfolioId));
+    });
+    const s = await sessionOf(socket);
     if (s) {
       socket.join(room.user(s.id));
       if (s.portfolio_id) {
@@ -48,10 +48,6 @@ export function setupRealtime(server: SocketServer) {
         if (s.role === 'admin' || s.role === 'super_admin') socket.join(room.admins(s.portfolio_id));
       }
     }
-    // Público (catálogo sin sesión): solo la sala de avisos sin datos
-    socket.on('join-portfolio', (portfolioId: unknown) => {
-      if (typeof portfolioId === 'string' && UUID_RE.test(portfolioId)) socket.join(room.store(portfolioId));
-    });
   });
 }
 

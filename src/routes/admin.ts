@@ -7,10 +7,10 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import type { AuthRequest } from '../middleware/auth.js';
 import { productAvailable, kitAvailable, lockProducts, kitProductIds, getOrderTotals, ensureShipmentFor, draftRules, cleanHoldHours, cleanMaxQty, RETAIL_MAX_QTY } from '../services/inventory.js';
 import { emitStore } from '../realtime.js';
-import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody, normRef } from '../services/payments.js';
+import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody, normRef, referenceError } from '../services/payments.js';
 import { decrypt } from '../utils/encryption.js';
 import { mediaConfigured, mediaBase, signMediaToken, cleanImageUrl } from '../utils/media.js';
-import { nextOrderNumber } from './orders.js';
+import { nextOrderNumber, withOrderNumber } from './orders.js';
 
 const router = Router();
 
@@ -36,7 +36,7 @@ async function availabilityMap(pf: string): Promise<Map<string, number>> {
 router.get('/dashboard', async (req: AuthRequest, res: Response) => {
   try {
     const pf = pfOf(req);
-    const { rows: [v] } = await pool.query(`SELECT COALESCE(SUM(t.total),0) AS ventas FROM (SELECT SUM(oi.price*oi.quantity) AS total FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.portfolio_id=$1 AND o.status NOT IN ('canceled','expired') GROUP BY o.id) t`, [pf]);
+    const { rows: [v] } = await pool.query(`SELECT COALESCE(SUM(t.total),0) AS ventas FROM orders o JOIN order_net_totals t ON t.order_id = o.id WHERE o.portfolio_id=$1 AND o.status NOT IN ('canceled','expired')`, [pf]);
     const { rows: [p] } = await pool.query(`SELECT COALESCE(SUM(pa.amount),0) AS abonos FROM payments pa JOIN orders o ON o.id = pa.order_id WHERE o.portfolio_id=$1 AND o.status <> 'canceled'`, [pf]);
     const { rows: [ab] } = await pool.query(`SELECT COUNT(*)::int AS n FROM orders WHERE portfolio_id=$1 AND status IN ('draft','pending_confirm','apartada','shipped')`, [pf]);
     const { rows: [rep] } = await pool.query(`SELECT COUNT(*)::int AS n FROM payment_reports WHERE portfolio_id=$1 AND status='pending'`, [pf]);
@@ -46,7 +46,7 @@ router.get('/dashboard', async (req: AuthRequest, res: Response) => {
     let low = 0;
     for (const pr of prods) if ((avail.get(pr.id) ?? 0) <= Math.max(2, Number(pr.min_stock) || 0)) low++;
     res.json({ ventas: Number(v.ventas), abonos: Number(p.abonos), saldo: Math.max(0, Number(v.ventas) - Number(p.abonos)), abiertos: ab.n, pendientes: rep.n, stockBajo: low, logistica: lg });
-  } catch (e: any) { console.error('Dashboard error:', e); res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { console.error('Dashboard error:', e); serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Panel del dueño: resumen por rango de fechas ─────────────── */
@@ -76,7 +76,13 @@ async function saleLines(pf: string, from: string, to: string) {
      LEFT JOIN categories c ON c.id = p.category_id
      LEFT JOIN kits k ON k.id = oi.kit_id
      WHERE o.portfolio_id = $1 AND o.status NOT IN ('canceled','expired')
-       AND (COALESCE(oi.added_at, o.created_at) AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3`, [pf, from, to]);
+       AND (COALESCE(oi.added_at, o.created_at) AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3
+     UNION ALL
+     -- Descuentos / notas crédito: restan a las ventas el día que se aplican (no son dinero cobrado)
+     SELECT d.discount_date::text AS d, o.id AS oid, o.client_id, u.name AS client_name, 0 AS qty, (-d.amount)::float AS venta, 0::float AS costo,
+            'Descuento aplicado' AS producto, 'Descuentos' AS categoria
+     FROM order_discounts d JOIN orders o ON o.id = d.order_id LEFT JOIN users u ON u.id = o.client_id
+     WHERE o.portfolio_id = $1 AND o.status NOT IN ('canceled','expired') AND d.discount_date BETWEEN $2 AND $3`, [pf, from, to]);
   return rows;
 }
 async function payRows(pf: string, from: string, to: string) {
@@ -124,14 +130,14 @@ router.get('/overview', async (req: AuthRequest, res: Response) => {
 
     const { rows: byStatus } = await pool.query(
       `SELECT o.status, COUNT(*)::int AS n, COALESCE(SUM(t.total),0)::float AS total
-       FROM orders o LEFT JOIN (SELECT order_id, SUM(price*quantity) AS total FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+       FROM orders o LEFT JOIN (SELECT order_id, total FROM order_net_totals) t ON t.order_id = o.id
        WHERE o.portfolio_id = $1 AND (o.created_at AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3 GROUP BY o.status`, [pf, from, to]);
     const { rows: [nc] } = await pool.query(
       `SELECT COUNT(*)::int AS n FROM users WHERE role='client' AND portfolio_id=$1 AND (created_at AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3`, [pf, from, to]);
     const byMethodMap = new Map<string, number>();
     cur.pays.forEach(r => byMethodMap.set(r.method, (byMethodMap.get(r.method) || 0) + r.amount));
     const catMap = new Map<string, number>();
-    cur.lines.forEach(r => catMap.set(r.categoria, (catMap.get(r.categoria) || 0) + r.venta));
+    cur.lines.filter(r => r.categoria !== 'Descuentos').forEach(r => catMap.set(r.categoria, (catMap.get(r.categoria) || 0) + r.venta));
 
     // Cartera por cobrar (foto de hoy, no depende del rango)
     const { rows: open } = await pool.query(
@@ -140,7 +146,7 @@ router.get('/overview', async (req: AuthRequest, res: Response) => {
               t.total::float AS total, COALESCE(pa.paid,0)::float AS paid
        FROM orders o
        LEFT JOIN users u ON u.id = o.client_id
-       JOIN (SELECT order_id, SUM(price*quantity) AS total FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+       JOIN (SELECT order_id, total FROM order_net_totals WHERE units > 0) t ON t.order_id = o.id
        LEFT JOIN (SELECT order_id, SUM(amount) AS paid FROM payments GROUP BY order_id) pa ON pa.order_id = o.id
        WHERE o.portfolio_id = $1 AND o.status NOT IN ('canceled','expired') AND t.total > COALESCE(pa.paid,0)`, [pf]);
     const aging = [{ label: '0-7 días', v: 0 }, { label: '8-15 días', v: 0 }, { label: '16-30 días', v: 0 }, { label: 'Más de 30 días', v: 0 }];
@@ -164,12 +170,12 @@ router.get('/overview', async (req: AuthRequest, res: Response) => {
       series, byStatus,
       byMethod: [...byMethodMap].map(([label, value]) => ({ label, value })),
       byCategory: [...catMap].map(([label, value]) => ({ label, value })),
-      topProducts: topBy(cur.lines, 'producto', 'producto', 8),
+      topProducts: topBy(cur.lines.filter(r => r.categoria !== 'Descuentos'), 'producto', 'producto', 8),   // los descuentos restan ventas, no son un producto
       topClients: topBy(cur.lines.filter(r => r.client_id), 'client_id', 'client_name', 8),
       aging, debts: debts.slice(0, 8), debtsAll: debts.slice(0, 500),
       alerts: { reportesPendientes: rep!.n, porEnviar: lg!.por_enviar, porVencer: ex!.n, stockBajo, agotados },
     });
-  } catch (e: any) { console.error('Overview error:', e); res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { console.error('Overview error:', e); serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Exportación consolidada (datos para el XLSX) ─────────────── */
@@ -183,7 +189,7 @@ router.get('/export-data', async (req: AuthRequest, res: Response) => {
     const want = new Set(String(req.query.sections || '').split(',').filter(s => (EXPORT_SECTIONS as readonly string[]).includes(s)));
     if (!want.size) return res.status(400).json({ error: 'Selecciona al menos un tipo de dato' });
     const out: Record<string, any[]> = {};
-    const orderTotals = `LEFT JOIN (SELECT order_id, SUM(price*quantity) AS total, SUM(quantity) AS units FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+    const orderTotals = `LEFT JOIN (SELECT order_id, total, units FROM order_net_totals) t ON t.order_id = o.id
        LEFT JOIN (SELECT order_id, SUM(amount) AS paid FROM payments GROUP BY order_id) pa ON pa.order_id = o.id`;
 
     if (want.has('resumen')) {
@@ -221,7 +227,7 @@ router.get('/export-data', async (req: AuthRequest, res: Response) => {
         `SELECT u.name, u.whatsapp, u.email, u.city, u.address, u.status, (u.created_at AT TIME ZONE '${TZ}')::date::text AS registrado,
                 COALESCE(r.pedidos,0)::int AS pedidos, COALESCE(r.comprado,0)::float AS comprado, COALESCE(s.saldo,0)::float AS saldo
          FROM users u
-         LEFT JOIN (SELECT o.client_id, COUNT(DISTINCT o.id) AS pedidos, SUM(oi.price*oi.quantity) AS comprado FROM orders o JOIN order_items oi ON oi.order_id = o.id
+         LEFT JOIN (SELECT o.client_id, COUNT(DISTINCT o.id) AS pedidos, SUM(t.total) AS comprado FROM orders o JOIN order_net_totals t ON t.order_id = o.id AND t.units > 0
                     WHERE o.portfolio_id=$1 AND o.status NOT IN ('canceled','expired') AND (o.created_at AT TIME ZONE '${TZ}')::date BETWEEN $2 AND $3 GROUP BY o.client_id) r ON r.client_id = u.id
          LEFT JOIN (SELECT x.client_id, SUM(GREATEST(0, x.total - x.paid)) AS saldo FROM (
                       SELECT o.client_id, COALESCE(t.total,0) AS total, COALESCE(pa.paid,0) AS paid FROM orders o ${orderTotals}
@@ -247,13 +253,13 @@ router.get('/export-data', async (req: AuthRequest, res: Response) => {
         `SELECT o.order_number, (o.created_at AT TIME ZONE '${TZ}')::date::text AS fecha, u.name AS cliente, u.whatsapp, o.status, t.total::float AS total, COALESCE(pa.paid,0)::float AS paid,
                 ((now() AT TIME ZONE '${TZ}')::date - (o.created_at AT TIME ZONE '${TZ}')::date)::int AS age
          FROM orders o LEFT JOIN users u ON u.id = o.client_id
-         JOIN (SELECT order_id, SUM(price*quantity) AS total FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+         JOIN (SELECT order_id, total FROM order_net_totals WHERE units > 0) t ON t.order_id = o.id
          LEFT JOIN (SELECT order_id, SUM(amount) AS paid FROM payments GROUP BY order_id) pa ON pa.order_id = o.id
          WHERE o.portfolio_id = $1 AND o.status NOT IN ('canceled','expired') AND t.total > COALESCE(pa.paid,0) ORDER BY age DESC`, [pf]);
       out.cartera = rows.map(r => ({ Pedido: r.order_number, Fecha: r.fecha, 'Días abierta': r.age, Cliente: r.cliente || '', WhatsApp: decrypt(String(r.whatsapp || '')), Estado: r.status, Total: r.total, Abonado: r.paid, Saldo: r.total - r.paid }));
     }
     res.json({ from, to, sheets: out });
-  } catch (e: any) { console.error('Export error:', e); res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { console.error('Export error:', e); serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Analítica ─────────────── */
@@ -291,7 +297,7 @@ router.get('/analytics', async (req: AuthRequest, res: Response) => {
     const recentOrders = []; for (const o of recent) recentOrders.push({ ...o, ...(await getOrderTotals(o.id)) });
     const { rows: [lg] } = await pool.query(`SELECT COUNT(*) FILTER (WHERE status IN ('por_enviar','guardado'))::int AS por_enviar, COUNT(*) FILTER (WHERE status = 'enviado')::int AS enviados FROM shipments WHERE portfolio_id = $1`, [pf]);
     res.json({ salesLines, paysMonth, inventory: { totalCosto, totalEnvio, over90, over90Pct: totalCosto > 0 ? (over90 / totalCosto) * 100 : 0 }, lowStock, stockRows, recentOrders, logistica: lg });
-  } catch (e: any) { console.error('Analytics error:', e); res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { console.error('Analytics error:', e); serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Productos ─────────────── */
@@ -321,7 +327,7 @@ router.get('/products/:id/buyers', async (req: AuthRequest, res: Response) => {
     }
     const buyers = [...by.values()].sort((x, y) => y.qty - x.qty || x.name.localeCompare(y.name));
     res.json({ product: prod.name, total: buyers.reduce((a, b) => a + b.qty, 0), buyers });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.get('/products', async (req: AuthRequest, res: Response) => {
@@ -333,7 +339,7 @@ router.get('/products', async (req: AuthRequest, res: Response) => {
       const available = avail.get(p.id) ?? 0;
       return { ...p, available, status: stockStatus(available, p.min_stock) };
     }));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 // Permiso para subir una foto de producto a SiteGround (ver utils/media.ts)
@@ -371,7 +377,7 @@ router.post('/products', async (req: AuthRequest, res: Response) => {
       [pf, category_id || null, String(name).trim(), code ? String(code).trim() : null, Number(cost) || 0, Number(shipping_cost) || 0, Number(price) || 0, Math.max(0, Math.floor(Number(stock) || 0)), Math.max(0, Math.floor(Number(min_stock) || 0)), purchase_date || null, lc.code]);
     if (img) { await pool.query(`UPDATE products SET image_url=$2 WHERE id=$1`, [p.id, img.url]); p.image_url = img.url; }
     res.json(p);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 const PRODUCT_FIELDS = ['name', 'code', 'live_code', 'category_id', 'cost', 'shipping_cost', 'price', 'stock', 'min_stock', 'purchase_date'];
@@ -394,7 +400,7 @@ router.put('/products/:id', async (req: AuthRequest, res: Response) => {
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
     if (img) { await pool.query(`UPDATE products SET image_url=$3 WHERE id=$1 AND portfolio_id=$2`, [p.id, pf, img.url]); p.image_url = img.url; }
     res.json(p);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/products/:id/stock', async (req: AuthRequest, res: Response) => {
@@ -404,7 +410,7 @@ router.post('/products/:id/stock', async (req: AuthRequest, res: Response) => {
     const { rows: [p] } = await pool.query(`UPDATE products SET stock = stock + $3, purchase_date = COALESCE($4, purchase_date) WHERE id=$1 AND portfolio_id=$2 RETURNING *`, [req.params.id, pf, qty, req.body.fecha || null]);
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
     res.json(p);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/products/:id', async (req: AuthRequest, res: Response) => {
@@ -416,7 +422,7 @@ router.delete('/products/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM products WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pf]);
     if (!rowCount) return res.status(404).json({ error: 'Producto no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Categorías (CON CONTEO Y BLOQUEO) ─────────────── */
@@ -431,7 +437,7 @@ router.get('/categories', async (req: AuthRequest, res: Response) => {
        GROUP BY c.id, c.name 
        ORDER BY c.name`, [pf]);
     res.json(rows);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/categories', async (req: AuthRequest, res: Response) => {
@@ -443,7 +449,7 @@ router.post('/categories', async (req: AuthRequest, res: Response) => {
     if (dupN) return res.status(400).json({ error: 'Esa categoría ya existe' });
     const { rows: [c] } = await pool.query(`INSERT INTO categories (portfolio_id, name) VALUES ($1,$2) RETURNING *`, [pf, name]);
     res.json(c);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/categories/:id', async (req: AuthRequest, res: Response) => {
@@ -457,7 +463,7 @@ router.put('/categories/:id', async (req: AuthRequest, res: Response) => {
     const { rows: [c] } = await pool.query(`UPDATE categories SET name=$3 WHERE id=$1 AND portfolio_id=$2 RETURNING *`, [req.params.id, pf, name]);
     if (!c) return res.status(404).json({ error: 'Categoría no encontrada' });
     res.json(c);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 // Eliminar categoría. Si tiene productos hay que decidir a dónde van: ?move_to=<id de otra categoría> o ?move_to=none (sin categoría)
@@ -485,7 +491,7 @@ router.delete('/categories/:id', async (req: AuthRequest, res: Response) => {
     res.json({ ok: true, moved: cnt.n });
   } catch (e: any) {
     try { await db.query('ROLLBACK'); } catch { /* cerrada */ }
-    res.status(500).json({ error: 'Error del servidor: ' + e.message });
+    serverError(res, e, 'Error del servidor');
   } finally { db.release(); }
 });
 
@@ -500,7 +506,7 @@ router.get('/kits', async (req: AuthRequest, res: Response) => {
       out.push({ ...k, components: comps, available: await kitAvailable(k.id) });
     }
     res.json(out);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/kits', async (req: AuthRequest, res: Response) => {
@@ -512,7 +518,7 @@ router.post('/kits', async (req: AuthRequest, res: Response) => {
     const { rows: [k] } = await pool.query(`INSERT INTO kits (portfolio_id, name, price) VALUES ($1,$2,$3) RETURNING *`, [pf, String(name).trim(), Number(price) || 0]);
     for (const c of components) await pool.query(`INSERT INTO kit_components (kit_id, product_id, quantity) VALUES ($1,$2,$3)`, [k.id, c.product_id, Math.max(1, Math.floor(Number(c.quantity) || 1))]);
     res.json(k);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/kits/:id', async (req: AuthRequest, res: Response) => {
@@ -526,7 +532,7 @@ router.put('/kits/:id', async (req: AuthRequest, res: Response) => {
       for (const c of components) await pool.query(`INSERT INTO kit_components (kit_id, product_id, quantity) VALUES ($1,$2,$3)`, [k.id, c.product_id, Math.max(1, Math.floor(Number(c.quantity) || 1))]);
     }
     res.json(k);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/kits/:id', async (req: AuthRequest, res: Response) => {
@@ -536,7 +542,7 @@ router.delete('/kits/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM kits WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Kit no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Clientes (CON DESENCRIPTACIÓN CORREGIDA) ─────────────── */
@@ -549,10 +555,10 @@ router.get('/clients', async (req: AuthRequest, res: Response) => {
          COALESCE(SUM(o.total),0) AS total, COALESCE(SUM(o.paid),0) AS paid, COUNT(o.id)::int AS orders
        FROM users u
        LEFT JOIN LATERAL (
-         SELECT o.id, COALESCE(SUM(oi.price*oi.quantity),0) AS total,
+         SELECT o.id, t.total,
            (SELECT COALESCE(SUM(pa.amount),0) FROM payments pa WHERE pa.order_id=o.id) AS paid
-         FROM orders o JOIN order_items oi ON oi.order_id=o.id
-         WHERE o.client_id=u.id AND o.status <> 'canceled' GROUP BY o.id
+         FROM orders o JOIN order_net_totals t ON t.order_id=o.id AND t.units > 0
+         WHERE o.client_id=u.id AND o.status <> 'canceled'
        ) o ON true
        WHERE u.role='client' AND u.portfolio_id=$1
        GROUP BY u.id ORDER BY u.name`, [pf]);
@@ -564,7 +570,7 @@ router.get('/clients', async (req: AuthRequest, res: Response) => {
       paid: Number(r.paid),
       balance: Math.max(0, Number(r.total) - Number(r.paid))
     })));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/clients', async (req: AuthRequest, res: Response) => {
@@ -581,7 +587,7 @@ router.post('/clients', async (req: AuthRequest, res: Response) => {
     const { rows: [c] } = await pool.query(`INSERT INTO users (portfolio_id, role, whatsapp, pin_hash, name, city, address, status) VALUES ($1,'client',$2,$3,$4,$5,$6,'Activo') RETURNING id, name, whatsapp, city, address, status`,
       [pf, tel, pinHash, String(name).trim(), city || null, address || null]);
     res.json(c);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 
@@ -614,7 +620,7 @@ router.post('/clients/invite-pending', async (req: AuthRequest, res: Response) =
       out.push({ id: c.id, name: c.name, whatsapp: wa, link, wa_url: 'https://wa.me/' + waNumber(wa) + '?text=' + encodeURIComponent(inviteMessage(c.name, st?.name || 'tu tienda', link)) });
     }
     res.json({ hours: INVITE_HOURS, invites: out });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.post('/clients/:id/invite', async (req: AuthRequest, res: Response) => {
   try {
@@ -627,7 +633,7 @@ router.post('/clients/:id/invite', async (req: AuthRequest, res: Response) => {
     const link = await makeInvite(c.id);
     const message = inviteMessage(c.name, st?.name || 'tu tienda', link);
     res.json({ name: c.name, whatsapp: wa, link, message, hours: INVITE_HOURS, wa_url: 'https://wa.me/' + waNumber(wa) + '?text=' + encodeURIComponent(message) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/clients/:id', async (req: AuthRequest, res: Response) => {
@@ -643,7 +649,7 @@ router.put('/clients/:id', async (req: AuthRequest, res: Response) => {
       [req.params.id, pf, String(name || '').trim(), tel, city || null, address || null, status || 'Activo']);
     if (!c) return res.status(404).json({ error: 'Cliente no encontrado' });
     res.json(c);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Pedidos (CON RUTA POST AGREGADA) ─────────────── */
@@ -658,17 +664,15 @@ router.post('/orders', async (req: AuthRequest, res: Response) => {
     if (!cl) return res.status(404).json({ error: 'Cliente no encontrado en esta tienda' });
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.date || '')) ? String(req.body.date) : null;
     const notes = String(req.body.notes || '').trim().slice(0, 500) || null;   // pedidos creados por el admin no vencen
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const order_number = await nextOrderNumber(pf);
-        const { rows: [o] } = await pool.query(
-          `INSERT INTO orders (portfolio_id, client_id, order_number, status, notes, expires_at, created_at)
-           VALUES ($1,$2,$3,$4,$5,NULL, COALESCE((($6::date)::timestamp + interval '12 hours') AT TIME ZONE '${TZ}', NOW())) RETURNING *`,
-          [pf, client_id, order_number, status, notes, date]);
-        return res.json(o);
-      } catch (e: any) { if (e.code === '23505' && attempt < 3) continue; throw e; }   // número de pedido repetido por concurrencia: reintenta
-    }
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+    const o = await withOrderNumber(pf, async (db, order_number) => {   // numeración en fila: no se repiten números
+      const { rows: [row] } = await db.query(
+        `INSERT INTO orders (portfolio_id, client_id, order_number, status, notes, expires_at, created_at)
+         VALUES ($1,$2,$3,$4,$5,NULL, COALESCE((($6::date)::timestamp + interval '12 hours') AT TIME ZONE '${TZ}', NOW())) RETURNING *`,
+        [pf, client_id, order_number, status, notes, date]);
+      return row;
+    });
+    return res.json(o);
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.get('/orders', async (req: AuthRequest, res: Response) => {
@@ -679,21 +683,21 @@ router.get('/orders', async (req: AuthRequest, res: Response) => {
     const { rows } = await pool.query(
       `SELECT o.id, o.client_id, o.order_number, o.status, o.notes, o.expires_at, o.created_at,
               u.name AS client_name, u.whatsapp AS client_whatsapp,
-              COALESCE(t.total,0)::float AS total, COALESCE(t.items_count,0)::int AS items_count, COALESCE(pa.paid,0)::float AS paid
+              COALESCE(t.total,0)::float AS total, COALESCE(t.subtotal,0)::float AS subtotal, COALESCE(t.discount,0)::float AS discount, COALESCE(t.items_count,0)::int AS items_count, COALESCE(pa.paid,0)::float AS paid
        FROM orders o
        LEFT JOIN users u ON u.id = o.client_id
-       LEFT JOIN (SELECT order_id, SUM(price*quantity) AS total, SUM(quantity) AS items_count FROM order_items GROUP BY order_id) t ON t.order_id = o.id
+       LEFT JOIN (SELECT order_id, total, subtotal, discount, units AS items_count FROM order_net_totals) t ON t.order_id = o.id
        LEFT JOIN (SELECT order_id, SUM(amount) AS paid FROM payments GROUP BY order_id) pa ON pa.order_id = o.id
        WHERE o.portfolio_id=$1 AND ($2 = '' OR o.status=$2) AND ($3 = '' OR LOWER(o.order_number) LIKE '%'||$3||'%' OR LOWER(COALESCE(u.name,'')) LIKE '%'||$3||'%')
        ORDER BY o.created_at DESC LIMIT 500`, [pf, status, q]);
     res.json(rows.map(o => ({ ...o, balance: Math.max(0, Number(o.total) - Number(o.paid)) })));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 // Vista previa del próximo número de pedido (Ventas); el número definitivo se asigna al guardar
 router.get('/orders/next-number', async (req: AuthRequest, res: Response) => {
   try { res.json({ order_number: await nextOrderNumber(pfOf(req)) }); }
-  catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.get('/orders/:id', async (req: AuthRequest, res: Response) => {
@@ -703,8 +707,11 @@ router.get('/orders/:id', async (req: AuthRequest, res: Response) => {
     if (!o) return res.status(404).json({ error: 'Pedido no encontrado' });
     const { rows: items } = await pool.query(`SELECT oi.id, oi.product_id, oi.kit_id, oi.quantity, oi.price, oi.added_at, p.name AS product_name, k.name AS kit_name FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id LEFT JOIN kits k ON k.id=oi.kit_id WHERE oi.order_id=$1 ORDER BY oi.added_at`, [o.id]);
     const { rows: payments } = await pool.query(`SELECT * FROM payments WHERE order_id=$1 ORDER BY payment_date, created_at`, [o.id]);
-    res.json({ ...o, items, payments, ...(await getOrderTotals(o.id)) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+    const { rows: discounts } = await pool.query(
+      `SELECT id, amount::float AS amount, percent::float AS percent, note, to_char(discount_date, 'YYYY-MM-DD') AS discount_date, created_at
+         FROM order_discounts WHERE order_id=$1 ORDER BY discount_date, created_at`, [o.id]);
+    res.json({ ...o, items, payments, discounts, ...(await getOrderTotals(o.id)) });
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/orders/:id', async (req: AuthRequest, res: Response) => {
@@ -720,7 +727,7 @@ router.put('/orders/:id', async (req: AuthRequest, res: Response) => {
     const { rows: [up] } = await pool.query(`UPDATE orders SET status=$3, notes=$4, expires_at=$5, updated_at=NOW() WHERE id=$1 AND portfolio_id=$2 RETURNING *`, [req.params.id, pf, newStatus, notes !== undefined ? notes : o.notes, newExpires]);
     if (newStatus === 'paid' && o.status !== 'paid') await ensureShipmentFor(o.id, pf);
     res.json(up);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/orders/:id/items', async (req: AuthRequest, res: Response) => {
@@ -763,7 +770,7 @@ router.post('/orders/:id/items', async (req: AuthRequest, res: Response) => {
     res.json({ ok: true, ...(await getOrderTotals(order.id)) });
   } catch (e: any) {
     try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
-    res.status(500).json({ error: 'Error del servidor: ' + e.message });
+    serverError(res, e, 'Error del servidor');
   } finally {
     db.release();
   }
@@ -814,7 +821,7 @@ router.put('/orders/:id/items/:itemId', async (req: AuthRequest, res: Response) 
     res.json({ ok: true, ...(await getOrderTotals(order.id)) });
   } catch (e: any) {
     try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
-    res.status(500).json({ error: 'Error del servidor: ' + e.message });
+    serverError(res, e, 'Error del servidor');
   } finally { db.release(); }
 });
 
@@ -826,7 +833,7 @@ router.delete('/orders/:id/items/:itemId', async (req: AuthRequest, res: Respons
     if (['canceled', 'expired'].includes(order.status)) return res.status(400).json({ error: 'Pedido cerrado' });
     await pool.query(`DELETE FROM order_items WHERE id=$1 AND order_id=$2`, [req.params.itemId, order.id]);
     res.json({ ok: true, ...(await getOrderTotals(order.id)) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Abonos (CON AUTO-CAMBIO A PAGADA) ─────────────── */
@@ -836,14 +843,16 @@ router.post('/orders/:id/payments', async (req: AuthRequest, res: Response) => {
   const pf = pfOf(req);
   const amount = Number(req.body.amount) || 0;
   if (amount <= 0) return res.status(400).json({ error: 'Valor inválido' });
-  const reference = req.body.reference ? String(req.body.reference).trim().slice(0, 120) || null : null;
+  const reference = String(req.body.reference ?? '').trim().slice(0, 120);
+  const refErr = referenceError(reference);
+  if (refErr) return res.status(400).json({ error: refErr });
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
     const { rows: [order] } = await db.query(`SELECT * FROM orders WHERE id=$1 AND portfolio_id=$2 FOR UPDATE`, [req.params.id, pf]);
     if (!order) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Pedido no encontrado' }); }
     await lockPortfolioPayments(db, pf);
-    if (reference && req.body.allow_duplicate_reference !== true) {
+    if (req.body.allow_duplicate_reference !== true) {
       const dup = await findDuplicateReference(db, pf, reference);
       if (dup) { await db.query('ROLLBACK'); return res.status(409).json(duplicateReferenceBody(dup)); }
     }
@@ -876,8 +885,17 @@ router.get('/payments', async (req: AuthRequest, res: Response) => {
        LEFT JOIN users u ON u.id = o.client_id
        WHERE pa.portfolio_id = $1
        ORDER BY pa.payment_date DESC, pa.created_at DESC LIMIT 50`, [pf]);
-    res.json(rows);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+    // Descuentos recientes en la misma lista (kind='discount'): no son dinero recibido, se marcan aparte
+    const { rows: disc } = await pool.query(
+      `SELECT d.id, d.order_id, d.amount::float AS amount, 'Descuento aplicado' AS method, d.percent::float AS percent, d.note,
+              to_char(d.discount_date, 'YYYY-MM-DD') AS payment_date, d.created_at, o.order_number, u.name AS client_name, 'discount' AS kind
+         FROM order_discounts d JOIN orders o ON o.id = d.order_id LEFT JOIN users u ON u.id = o.client_id
+        WHERE d.portfolio_id = $1 ORDER BY d.discount_date DESC, d.created_at DESC LIMIT 50`, [pf]);
+    const all = [...rows.map((r: any) => ({ ...r, kind: 'payment' })), ...disc]
+      .sort((a: any, b: any) => String(b.payment_date).localeCompare(String(a.payment_date)) || +new Date(b.created_at) - +new Date(a.created_at))
+      .slice(0, 50);
+    res.json(all);
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /** Editar un abono (monto, fecha, medio, referencia). Recalcula el estado de la bolsita. */
@@ -896,6 +914,10 @@ router.put('/payments/:id', async (req: AuthRequest, res: Response) => {
     if (amount > maxAllowed + 0.5) return res.status(400).json({ error: `El monto supera el saldo de la bolsita (máximo ${Math.round(maxAllowed)})` });
 
     // Referencia nueva o cambiada: se advierte si ya está en otro abono de la tienda
+    // La referencia es obligatoria también al editar (un abono no puede quedar sin referencia)
+    const newRef = req.body.reference !== undefined ? String(req.body.reference).trim().slice(0, 120) : String(pay.reference ?? '');
+    const refErr = referenceError(newRef);
+    if (refErr) return res.status(400).json({ error: refErr });
     if (req.body.reference !== undefined && req.body.allow_duplicate_reference !== true
         && normRef(req.body.reference) !== normRef(pay.reference)) {
       const dup = await findDuplicateReference(pool, pf, req.body.reference, pay.id);
@@ -905,7 +927,7 @@ router.put('/payments/:id', async (req: AuthRequest, res: Response) => {
     await pool.query(
       `UPDATE payments SET amount=$2, method=COALESCE($3, method), reference=$4, note=$5, payment_date=COALESCE($6::date, payment_date) WHERE id=$1`,
       [pay.id, amount, req.body.method ? String(req.body.method) : null,
-       req.body.reference !== undefined ? (String(req.body.reference).trim() || null) : pay.reference,
+       newRef,
        req.body.note !== undefined ? (String(req.body.note).trim() || null) : pay.note, date]);
 
     const totals = await getOrderTotals(pay.order_id);
@@ -920,7 +942,7 @@ router.put('/payments/:id', async (req: AuthRequest, res: Response) => {
       await pool.query(`UPDATE orders SET status='apartada', updated_at=NOW() WHERE id=$1`, [pay.order_id]);
     }
     res.json({ ok: true, new_status: newStatus, ...totals });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/payments/:id', async (req: AuthRequest, res: Response) => {
@@ -937,7 +959,79 @@ router.delete('/payments/:id', async (req: AuthRequest, res: Response) => {
       await pool.query(`UPDATE orders SET status='apartada', updated_at=NOW() WHERE id=$1`, [pay.order_id]);
     }
     res.json({ ok: true, new_status: newStatus, ...totals });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
+});
+
+/* ─────────────── Descuentos / notas crédito ───────────────
+   Se registran desde el formulario de abonos («Descuento aplicado»), pero NO son abonos:
+   bajan el total del pedido y las ventas; no cuentan como dinero cobrado ni exigen referencia bancaria.
+   Se da en porcentaje (sobre el subtotal de productos) o en pesos. Máximo: el saldo pendiente. */
+async function syncPaidStatus(db: any, orderId: string, pf: string) {
+  const t = await getOrderTotals(orderId, db);
+  const { rows: [o] } = await db.query(`SELECT status FROM orders WHERE id=$1`, [orderId]);
+  let status = o?.status;
+  // subtotal (no total): un descuento del 100% deja el total en 0 y el pedido igual queda Pagado (no vence)
+  if (o && t.subtotal > 0 && t.balance <= 0 && ['draft', 'pending_confirm', 'apartada'].includes(o.status)) {
+    status = 'paid';
+    await db.query(`UPDATE orders SET status='paid', expires_at=NULL, updated_at=NOW() WHERE id=$1`, [orderId]);
+    await ensureShipmentFor(orderId, pf, db);
+  } else if (o && o.status === 'paid' && t.balance > 0) {
+    status = 'apartada';
+    await db.query(`UPDATE orders SET status='apartada', updated_at=NOW() WHERE id=$1`, [orderId]);
+  }
+  return { new_status: status, ...t };
+}
+
+router.post('/orders/:id/discounts', async (req: AuthRequest, res: Response) => {
+  const pf = pfOf(req);
+  const b = req.body || {};
+  const hasPct = b.percent !== undefined && b.percent !== null && String(b.percent).trim() !== '';
+  const pct = hasPct ? Number(b.percent) : null;
+  if (hasPct && !(Number.isFinite(pct) && pct! > 0 && pct! <= 100)) return res.status(400).json({ error: 'El porcentaje debe ser mayor que 0 y máximo 100' });
+  if (!hasPct && !(Number(b.amount) > 0)) return res.status(400).json({ error: 'Indica el porcentaje o el monto del descuento' });
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? String(b.date) : null;
+  const note = String(b.note ?? '').trim().slice(0, 200) || null;
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const { rows: [order] } = await db.query(`SELECT * FROM orders WHERE id=$1 AND portfolio_id=$2 FOR UPDATE`, [req.params.id, pf]);
+    if (!order) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Pedido no encontrado' }); }
+    if (['canceled', 'expired'].includes(order.status)) { await db.query('ROLLBACK'); return res.status(400).json({ error: 'Pedido cerrado' }); }
+    const t = await getOrderTotals(order.id, db);
+    // El porcentaje se calcula en el servidor sobre el subtotal de productos (redondeado a pesos)
+    const amount = hasPct ? Math.round(t.subtotal * pct! / 100) : Math.round(Number(b.amount));
+    if (!(amount > 0)) { await db.query('ROLLBACK'); return res.status(400).json({ error: 'El descuento resulta en $0: revisa el porcentaje o el monto' }); }
+    if (amount > t.balance + 0.5) {
+      await db.query('ROLLBACK');
+      return res.status(400).json({ error: `El descuento (${Math.round(amount)}) supera el saldo pendiente del pedido (${Math.round(t.balance)})` });
+    }
+    await db.query(
+      `INSERT INTO order_discounts (portfolio_id, order_id, amount, percent, note, discount_date, created_by)
+       VALUES ($1,$2,$3,$4,$5,COALESCE($6::date, CURRENT_DATE),$7)`,
+      [pf, order.id, amount, pct, note, date, req.user!.id]);
+    const out = await syncPaidStatus(db, order.id, pf);
+    await db.query('COMMIT');
+    res.json({ ok: true, amount, ...out });
+  } catch (e: any) {
+    try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    serverError(res, e, 'Error al aplicar el descuento');
+  } finally { db.release(); }
+});
+
+router.delete('/discounts/:id', async (req: AuthRequest, res: Response) => {
+  const pf = pfOf(req);
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const { rows: [d] } = await db.query(`DELETE FROM order_discounts WHERE id=$1 AND portfolio_id=$2 RETURNING order_id`, [req.params.id, pf]);
+    if (!d) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Descuento no encontrado' }); }
+    const out = await syncPaidStatus(db, d.order_id, pf);
+    await db.query('COMMIT');
+    res.json({ ok: true, ...out });
+  } catch (e: any) {
+    try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    serverError(res, e, 'Error al quitar el descuento');
+  } finally { db.release(); }
 });
 
 /* ─────────────── Logística ─────────────── */
@@ -947,7 +1041,7 @@ router.get('/logistics', async (req: AuthRequest, res: Response) => {
     const st = req.query.status ? String(req.query.status) : '';
     const { rows } = await pool.query(`SELECT s.*, o.order_number, o.status AS order_status, u.name AS client_name, u.whatsapp AS client_whatsapp, u.city AS client_city, u.address AS client_address FROM shipments s JOIN orders o ON o.id = s.order_id LEFT JOIN users u ON u.id = o.client_id WHERE s.portfolio_id = $1 AND ($2 = '' OR s.status = $2) ORDER BY s.created_at DESC`, [pf, st]);
     res.json(rows);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/logistics/:id', async (req: AuthRequest, res: Response) => {
@@ -983,7 +1077,7 @@ router.put('/logistics/:id', async (req: AuthRequest, res: Response) => {
       emitStore(pf, 'stock-updated');
     }
     res.json(up);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 
@@ -1041,7 +1135,7 @@ router.get('/expenses', async (req: AuthRequest, res: Response) => {
     const { rows } = await pool.query(`SELECT * FROM expenses WHERE portfolio_id=$1 AND expense_date BETWEEN $2 AND $3 ORDER BY expense_date DESC, created_at DESC LIMIT 2000`, [pf, rg.from, rg.to]);
     const { rows: cats } = await pool.query(`SELECT DISTINCT category FROM expenses WHERE portfolio_id=$1 ORDER BY category`, [pf]);
     res.json({ from: rg.from, to: rg.to, expenses: rows.map(expRow), categories: cats.map((c: any) => c.category) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.post('/expenses', async (req: AuthRequest, res: Response) => {
   try {
@@ -1050,14 +1144,14 @@ router.post('/expenses', async (req: AuthRequest, res: Response) => {
     const { rows: [r] } = await pool.query(`INSERT INTO expenses (portfolio_id, expense_date, concept, category, amount, payment_method, note) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
       [pfOf(req), date, v.concept, v.category, v.amount, v.payment_method, v.note]);
     res.json(expRow(r));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.get('/expenses/recurring', async (req: AuthRequest, res: Response) => {
   try {
     await materializeRecurring(pfOf(req));
     const { rows } = await pool.query(`SELECT * FROM expense_recurring WHERE portfolio_id=$1 ORDER BY active DESC, concept`, [pfOf(req)]);
     res.json(rows.map(recRow));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.post('/expenses/recurring', async (req: AuthRequest, res: Response) => {
   try {
@@ -1069,7 +1163,7 @@ router.post('/expenses/recurring', async (req: AuthRequest, res: Response) => {
     await materializeRecurring(pfOf(req));
     const { rows: [fresh] } = await pool.query(`SELECT * FROM expense_recurring WHERE id=$1`, [r.id]);
     res.json(recRow(fresh));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.put('/expenses/recurring/:id', async (req: AuthRequest, res: Response) => {
   try {
@@ -1086,14 +1180,14 @@ router.put('/expenses/recurring/:id', async (req: AuthRequest, res: Response) =>
     const { rows: [r] } = await pool.query(`UPDATE expense_recurring SET concept=$3, category=$4, amount=$5, note=$6, active=$7, next_due=$8 WHERE id=$1 AND portfolio_id=$2 RETURNING *`,
       [cur.id, pf, v.concept, v.category, v.amount, v.note, active, next]);
     res.json(recRow(r));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.delete('/expenses/recurring/:id', async (req: AuthRequest, res: Response) => {
   try {
     const { rowCount } = await pool.query(`DELETE FROM expense_recurring WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Gasto fijo no encontrado' });
     res.json({ ok: true });   // los gastos ya registrados se conservan
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.put('/expenses/:id', async (req: AuthRequest, res: Response) => {
   try {
@@ -1103,14 +1197,14 @@ router.put('/expenses/:id', async (req: AuthRequest, res: Response) => {
       [req.params.id, pfOf(req), v.concept, v.category, v.amount, v.payment_method, v.note, date]);
     if (!r) return res.status(404).json({ error: 'Gasto no encontrado' });
     res.json(expRow(r));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.delete('/expenses/:id', async (req: AuthRequest, res: Response) => {
   try {
     const { rowCount } = await pool.query(`DELETE FROM expenses WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Gasto no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* Resumen financiero del rango + serie de los últimos 12 meses (hasta el mes de "to") */
@@ -1151,7 +1245,7 @@ router.get('/finance/summary', async (req: AuthRequest, res: Response) => {
       gastos_total: gastos.reduce((a: number, r: any) => a + r.total, 0), gastos_por_categoria: gastos,
       last_expense_date: last.rows[0]?.d || null, today: bogotaToday(), months,
     });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Objetivos y Donaciones ─────────────── */
@@ -1159,7 +1253,7 @@ router.get('/goals', async (req: AuthRequest, res: Response) => {
   try {
     const { rows } = await pool.query(`SELECT g.*, COALESCE(SUM(gp.amount),0)::float AS contributed FROM goals g LEFT JOIN goal_payments gp ON gp.goal_id = g.id WHERE g.portfolio_id = $1 GROUP BY g.id ORDER BY g.created_at`, [pfOf(req)]);
     res.json(rows.map(r => ({ ...r, target: Number(r.target), contributed: Number(r.contributed) })));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/goals', async (req: AuthRequest, res: Response) => {
@@ -1169,7 +1263,7 @@ router.post('/goals', async (req: AuthRequest, res: Response) => {
     if (cnt.n >= 3) return res.status(400).json({ error: 'Máximo tres objetivos por tienda' });
     const { rows: [g] } = await pool.query(`INSERT INTO goals (portfolio_id, name, target) VALUES ($1,$2,$3) RETURNING *`, [pf, String(req.body.name || '').trim(), Number(req.body.target) || 0]);
     res.json({ ...g, target: Number(g.target), contributed: 0 });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/goals/:id', async (req: AuthRequest, res: Response) => {
@@ -1179,7 +1273,7 @@ router.put('/goals/:id', async (req: AuthRequest, res: Response) => {
       [req.params.id, pf, req.body.name !== undefined ? String(req.body.name).trim() : null, req.body.target !== undefined ? Number(req.body.target) || null : null, req.body.active !== undefined ? !!req.body.active : null]);
     if (!g) return res.status(404).json({ error: 'Objetivo no encontrado' });
     res.json(g);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/goals/:id', async (req: AuthRequest, res: Response) => {
@@ -1187,7 +1281,7 @@ router.delete('/goals/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM goals WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Objetivo no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/goals/:id/payments', async (req: AuthRequest, res: Response) => {
@@ -1199,7 +1293,7 @@ router.post('/goals/:id/payments', async (req: AuthRequest, res: Response) => {
     if (!g) return res.status(404).json({ error: 'Objetivo no encontrado' });
     const { rows: [p] } = await pool.query(`INSERT INTO goal_payments (portfolio_id, goal_id, amount, payment_date) VALUES ($1,$2,$3,$4) RETURNING *`, [pf, g.id, amount, req.body.payment_date || new Date().toISOString().slice(0, 10)]);
     res.json(p);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/goal-payments/:id', async (req: AuthRequest, res: Response) => {
@@ -1207,14 +1301,14 @@ router.delete('/goal-payments/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM goal_payments WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Aporte no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.get('/donations', async (req: AuthRequest, res: Response) => {
   try {
     const { rows } = await pool.query(`SELECT * FROM donations WHERE portfolio_id=$1 ORDER BY donation_date DESC, created_at DESC`, [pfOf(req)]);
     res.json(rows.map(r => ({ ...r, amount: Number(r.amount) })));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/donations', async (req: AuthRequest, res: Response) => {
@@ -1226,7 +1320,7 @@ router.post('/donations', async (req: AuthRequest, res: Response) => {
     const { rows: [d] } = await pool.query(`INSERT INTO donations (portfolio_id, entity, amount, certificate, donation_date, note, kind) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
       [pf, entity, amount, req.body.certificate || null, req.body.donation_date || new Date().toISOString().slice(0, 10), req.body.note || null, ['diezmo', 'ofrenda', 'donacion'].includes(req.body.kind) ? req.body.kind : 'donacion']);
     res.json({ ...d, amount: Number(d.amount) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/donations/:id', async (req: AuthRequest, res: Response) => {
@@ -1234,12 +1328,13 @@ router.delete('/donations/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM donations WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Donación no encontrada' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Configuración ─────────────── */
 import { cleanTheme, BAGS_ICONS, bagsIcon } from '../utils/theme.js';
 import { cleanWallet, effectiveWallet } from '../utils/wallets.js';
+import { serverError } from '../utils/http.js';
 function parseTheme(raw?: string): any { try { return raw ? cleanTheme(JSON.parse(raw)) : null; } catch { return null; } }
 
 router.get('/settings', async (req: AuthRequest, res: Response) => {
@@ -1264,7 +1359,7 @@ router.get('/settings', async (req: AuthRequest, res: Response) => {
       profit_config: map.profit_config ? JSON.parse(map.profit_config) : null,
       theme: parseTheme(map.theme),
     });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/settings', async (req: AuthRequest, res: Response) => {
@@ -1309,7 +1404,7 @@ router.put('/settings', async (req: AuthRequest, res: Response) => {
       }
     }
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Importador JSON (CON LECTURA FLEXIBLE DE WHATSAPP) ─────────────── */
@@ -1353,7 +1448,7 @@ router.get('/backup-json', async (req: AuthRequest, res: Response) => {
       orders: orders.rows.map((o: any) => ({ id: o.order_number, cliente: o.cliente || '', fecha: o.fecha, estado: BACKUP_STATUS[o.status] || 'Pendiente', notas: o.notes || '', lineas: linesByOrder.get(o.id) || [] })),
       payments: pays.rows.map((p: any) => ({ pedido: p.pedido, fecha: p.fecha, valor: p.valor, medio: p.medio || 'Transferencia', referencia: p.referencia || '', nota: p.nota || '' })),
     });
-  } catch (e: any) { console.error('ERROR backup-json:', e); res.status(500).json({ error: 'Error al exportar: ' + e.message }); }
+  } catch (e: any) { console.error('ERROR backup-json:', e); serverError(res, e, 'Error al exportar'); }
 });
 
 router.post('/import-json', async (req: AuthRequest, res: Response) => {
@@ -1454,7 +1549,7 @@ router.post('/import-json', async (req: AuthRequest, res: Response) => {
       await client.query(`INSERT INTO payments (portfolio_id, order_id, amount, method, reference, note, payment_date) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [pf, oid, Number(p.valor) || 0, p.medio || 'Transferencia', p.referencia || null, p.nota || null, fecha]);
       counts.payments++;
     }
-    await client.query(`UPDATE orders o SET status='paid', expires_at=NULL WHERE o.portfolio_id=$1 AND o.status IN ('draft','apartada') AND (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id=o.id) > 0 AND (SELECT COALESCE(SUM(pa.amount),0) FROM payments pa WHERE pa.order_id=o.id) >= (SELECT COALESCE(SUM(oi.price*oi.quantity),0) FROM order_items oi WHERE oi.order_id=o.id)`, [pf]);
+    await client.query(`UPDATE orders o SET status='paid', expires_at=NULL WHERE o.portfolio_id=$1 AND o.status IN ('draft','apartada') AND (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id=o.id) > 0 AND (SELECT COALESCE(SUM(pa.amount),0) FROM payments pa WHERE pa.order_id=o.id) >= (SELECT total FROM order_net_totals WHERE order_id=o.id)`, [pf]);
     await client.query(`INSERT INTO shipments (portfolio_id, order_id, status) SELECT o.portfolio_id, o.id, CASE WHEN o.status IN ('shipped','delivered') THEN 'enviado' ELSE 'por_enviar' END FROM orders o WHERE o.portfolio_id=$1 AND o.status IN ('paid','shipped','delivered') AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.order_id=o.id)`, [pf]);
     if (st.orderNumbering) {
       await client.query(`UPDATE portfolios SET order_prefix=$2, order_start=$3, order_digits=$4 WHERE id=$1`, [pf, String(st.orderNumbering.prefix || 'BOL').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'BOL', Math.max(1, Number(st.orderNumbering.start) || 1), Math.min(8, Math.max(3, Number(st.orderNumbering.digits) || 5))]);
@@ -1467,7 +1562,7 @@ router.post('/import-json', async (req: AuthRequest, res: Response) => {
   } catch (e: any) {
     await client.query('ROLLBACK');
     console.error('ERROR import-json:', e);
-    res.status(500).json({ error: 'Error al importar: ' + (e.message || 'desconocido') });
+    serverError(res, e, 'Error al importar');
   } finally {
     client.release();
   }
@@ -1507,7 +1602,7 @@ router.post('/wipe', async (req: AuthRequest, res: Response) => {
     }
   } catch (e: any) {
     console.error('ERROR wipe:', e);
-    res.status(500).json({ error: 'Error al borrar la tienda: ' + (e.message || 'desconocido') });
+    serverError(res, e, 'Error al borrar la tienda');
   }
 });
 
@@ -1519,7 +1614,7 @@ router.get('/orders/reports/pending', async (req: AuthRequest, res: Response) =>
     res.json(rows);
   } catch (e: any) {
     console.error('Error reports pending:', e);
-    res.status(500).json({ error: 'Error al cargar reportes: ' + e.message });
+    serverError(res, e, 'Error al cargar reportes');
   }
 });
 

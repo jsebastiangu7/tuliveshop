@@ -8,8 +8,15 @@ import type { Queryable } from './inventory.js';
  */
 export const normRef = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^0-9a-z]/g, '');
 
-/** Referencias muy cortas ("0", "na") no identifican una transacción: no se comparan. */
+/** Mínimo de letras o números de una referencia (una de "0" o "na" no identifica ninguna transacción). */
 const MIN_REF_LEN = 4;
+
+/** La referencia es OBLIGATORIA en todo abono que se registre o apruebe. Devuelve el error, o null si es válida. */
+export function referenceError(v: unknown): string | null {
+  return normRef(v).length < MIN_REF_LEN
+    ? 'La referencia de la transacción es obligatoria (mínimo 4 letras o números). Cópiala de la app del banco, no del comprobante. Para un descuento usa el medio «Descuento aplicado».'
+    : null;
+}
 
 /**
  * Serializa el registro de abonos de una tienda hasta que termine la transacción:

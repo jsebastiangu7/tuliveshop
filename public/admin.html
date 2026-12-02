@@ -515,10 +515,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
         <div id="vRows"></div>
       </div>
       <div class="vhead" style="margin-top:18px">
-        <div class="field"><label>Abono recibido</label><input id="vPayAmount" type="number" min="0" value="0" inputmode="numeric"></div>
+        <div class="field"><label id="vPayAmountLbl">Abono recibido</label><input id="vPayAmount" type="number" min="0" value="0" inputmode="numeric"></div>
+        <div class="field" id="vPayPctWrap" style="display:none"><label>Porcentaje de descuento (%)</label><input id="vPayPct" type="number" min="0" max="100" step="0.01" placeholder="Ej. 10" oninput="discountPct('vPay')"></div>
         <div class="field"><label>Fecha del abono</label><input id="vPayDate" type="date"></div>
-        <div class="field"><label>Medio de pago</label><select id="vPayMethod"><option>Bre-b</option><option>Transferencia</option><option>Nequi</option><option>Daviplata</option><option>Efectivo</option><option>Tarjeta</option><option>Otro</option></select></div>
-        <div class="field"><label>Referencia</label><input id="vPayRef" placeholder="Opcional"></div>
+        <div class="field"><label>Medio de pago</label><select id="vPayMethod" onchange="discountUI('vPay')"><option>Bre-b</option><option>Transferencia</option><option>Nequi</option><option>Daviplata</option><option>Efectivo</option><option>Tarjeta</option><option>Otro</option><option>Descuento aplicado</option></select></div>
+        <div class="field" id="vPayRefWrap"><label>Referencia * (si hay abono)</label><input id="vPayRef" placeholder="Obligatoria si registras abono"></div>
         <div class="field"><label>Notas (del pedido y del abono)</label><input id="vNotes" placeholder="Opcional"></div>
       </div>
       <div class="vtotals"><span>Total: <b id="vTotal">$ 0</b></span><span>Saldo: <b id="vBalance">$ 0</b></span></div>
@@ -779,7 +780,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="field"><label>Monto (COP)</label><input id="peAmount" type="number" min="1"></div>
     <div class="field"><label>Fecha</label><input id="peDate" type="date"></div>
     <div class="field"><label>Medio</label><select id="peMethod"></select></div>
-    <div class="field"><label>Referencia / nota</label><input id="peRef"></div>
+    <div class="field"><label>Referencia * (de la app del banco)</label><input id="peRef" required placeholder="Obligatoria"></div>
   </div>
   <div class="modal-actions"><button class="btn" onclick="closeModal('payEditModal')">Cancelar</button><button class="btn primary" id="peSave" onclick="savePayEdit()">Guardar cambios</button></div>
 </div></div>
@@ -921,7 +922,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <script src="/legal-docs.js?v=2"></script>
 <script src="/wallets.js?v=1"></script>
 <script src="/scanner.js?v=1"></script>
-<script src="/admin.js?v=35"></script>
+<script src="/admin.js?v=38"></script>
 <script src="/finance.js?v=1"></script>
 <script>
 // Toggle de tema

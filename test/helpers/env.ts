@@ -18,7 +18,9 @@ if (!dbName.toLowerCase().includes('test')) {
 if (!url.searchParams.has('sslmode')) url.searchParams.set('sslmode', 'disable');
 
 export const TEST_DB_NAME = dbName;
-export const SMTP_PORT = 587;   // auth.ts usa secure = (port !== 587): solo 587 habla SMTP sin TLS implícito
+// Por defecto 587 sin SMTP_SECURE: ejercita el comportamiento que hoy usa producción (587 = sin TLS implícito).
+// SMTP_TEST_PORT permite otro puerto (p. ej. 2587, sin root); entonces se fija SMTP_SECURE=false.
+export const SMTP_PORT = Number(process.env.SMTP_TEST_PORT) || 587;
 export const SMTP_USER = 'mailer@test.local';
 export const SMTP_PASS = 'smtp-test-pass';
 export const APP_URL = 'http://app.test.local';
@@ -34,3 +36,4 @@ Object.assign(process.env, {
   SMTP_FROM: 'Tu Live Shop <no-reply@test.local>',
   APP_URL: APP_URL + '/',   // con "/" final: auth.ts debe quitarlo
 });
+if (SMTP_PORT !== 587) process.env.SMTP_SECURE = 'false'; else delete process.env.SMTP_SECURE;

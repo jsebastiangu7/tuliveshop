@@ -32,7 +32,7 @@ function decodeBody(raw: string): { subject: string; html: string } {
  * Servidor SMTP local en 587, sin STARTTLS y con AUTH en texto plano (allowInsecureAuth).
  * Los destinatarios en `rejectRecipients` se rechazan con 550 para simular un envío fallido.
  */
-export async function startSmtp() {
+export async function startSmtp(port: number = SMTP_PORT) {
   const inbox: ReceivedMail[] = [];
   const rejectRecipients = new Set<string>();
   const server = new SMTPServer({
@@ -68,9 +68,11 @@ export async function startSmtp() {
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(SMTP_PORT, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+    server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
   });
+  const address = (server as unknown as { server: import('node:net').Server }).server.address();
   return {
+    port: typeof address === 'object' && address ? address.port : port,
     inbox,
     rejectRecipients,
     close: () => new Promise<void>(resolve => server.close(() => resolve())),

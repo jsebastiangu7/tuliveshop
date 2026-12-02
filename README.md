@@ -26,7 +26,8 @@ Se leen de `.env` (ver `.env.example`). **Nunca subas `.env` a Git.**
 | `DB_SSL` | No | `true` para usar SSL con las variables `DB_*`. |
 | `JWT_SECRET` | Sí | Firma los tokens de sesión (admin 7 días, cliente 30 días). Usa un valor largo y aleatorio. |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` | Para recuperar acceso | Sin ellas, `/api/auth/admin/forgot-password` y `/api/auth/client/forgot-pin` responden 503. |
-| `SMTP_PORT` | No | Por defecto 465 (TLS implícito). Con **587** se conecta en claro y usa STARTTLS si el servidor lo ofrece; cualquier otro puerto se trata como TLS implícito. |
+| `SMTP_PORT` | No | Por defecto 465. |
+| `SMTP_SECURE` | No | `true` = TLS implícito (465); `false` = conexión en claro con STARTTLS si el servidor lo ofrece (587, 2525…). Si no se define: TLS implícito en todo puerto salvo 587 (comportamiento anterior). |
 | `SMTP_FROM` | No | Remitente. Por defecto `SMTP_USER`. |
 | `APP_URL` | No | URL pública para los enlaces de recuperación (`<APP_URL>/reset.html?k=admin&t=...`). Por defecto `https://app.tuliveshop.com`. No se toma del header `Host`. |
 | `CLIENT_URL` | No | Origen permitido por CORS y socket.io. Por defecto `http://localhost:3000`. |
@@ -70,9 +71,13 @@ y abortan si el nombre de la base no contiene `test`. Ignoran `DATABASE_URL`, `S
 
 Notas:
 
-- El SMTP de pruebas escucha en `127.0.0.1:587` (sin STARTTLS, `allowInsecureAuth`), porque el código solo
-  habla SMTP sin TLS implícito en el puerto 587. En Linux, un usuario sin root no puede abrir puertos < 1024:
-  ejecuta en un contenedor o habilita `sudo sysctl net.ipv4.ip_unprivileged_port_start=587`.
+- El SMTP de pruebas escucha por defecto en `127.0.0.1:587` (sin STARTTLS, `allowInsecureAuth`) y sin
+  `SMTP_SECURE`, igual que producción. En Linux un usuario sin root no puede abrir puertos < 1024; en ese caso usa
+  otro puerto (las pruebas fijan `SMTP_SECURE=false`):
+
+  ```bash
+  TEST_DATABASE_URL=postgresql://usuario:clave@localhost:5432/tuliveshop_test SMTP_TEST_PORT=2587 npm test
+  ```
 - Los archivos corren en serie (`--test-concurrency=1`) porque comparten la base.
 - Verificación de tipos (incluye los tests):
 

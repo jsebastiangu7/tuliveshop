@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { resetDatabase, truncateAll, pool } from './helpers/db.js';
 import { startApp } from './helpers/app.js';
 import { startSmtp } from './helpers/smtp.js';
+import { smtpSecure } from '../src/routes/auth.js';
 import { createAdmin, createClient, createPortfolio } from './helpers/factories.js';
 
 const OK_RESET = { ok: true, message: 'Si los datos coinciden, enviaremos un enlace a tu correo. Vence en 30 minutos; revisa también el spam.' };
@@ -194,5 +195,34 @@ describe('POST /api/auth/client/forgot-pin', () => {
     smtp.rejectRecipients.clear();
     assert.equal((await app.post('/api/auth/client/forgot-pin', { whatsapp: '573001112233', email: 'ana@a.test' })).status, 200);
     assert.equal(smtp.inbox.length, 1);
+  });
+});
+
+describe('SMTP_SECURE', () => {
+  it('true/false manda sobre el puerto; sin definir se mantiene "todo menos 587"', () => {
+    assert.equal(smtpSecure({ SMTP_PORT: '587' }), false);
+    assert.equal(smtpSecure({ SMTP_PORT: '465' }), true);
+    assert.equal(smtpSecure({}), true);
+    assert.equal(smtpSecure({ SMTP_PORT: '2525' }), true);
+    assert.equal(smtpSecure({ SMTP_PORT: '2525', SMTP_SECURE: 'false' }), false);
+    assert.equal(smtpSecure({ SMTP_PORT: '587', SMTP_SECURE: 'TRUE' }), true);
+    assert.equal(smtpSecure({ SMTP_PORT: '587', SMTP_SECURE: 'otro' }), false);
+  });
+
+  it('con SMTP_SECURE=false envía en claro por un puerto distinto de 587', async () => {
+    await createAdmin({ email: 'admin@a.test', password: 'secreta123' });
+    const alt = await startSmtp(0);
+    const saved = { port: process.env.SMTP_PORT, secure: process.env.SMTP_SECURE };
+    Object.assign(process.env, { SMTP_PORT: String(alt.port), SMTP_SECURE: 'false' });
+    try {
+      assert.equal((await app.post('/api/auth/admin/forgot-password', { email: 'admin@a.test' })).status, 200);
+      assert.equal(alt.inbox.length, 1);
+      assert.equal(smtp.inbox.length, 0);
+      tokenFrom(alt.inbox[0]!.html, 'admin');
+    } finally {
+      process.env.SMTP_PORT = saved.port;
+      if (saved.secure === undefined) delete process.env.SMTP_SECURE; else process.env.SMTP_SECURE = saved.secure;
+      await alt.close();
+    }
   });
 });

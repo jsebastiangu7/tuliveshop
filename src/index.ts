@@ -92,5 +92,5 @@ ensureSchema()
   .finally(() => {
     httpServer.listen(PORT, () => console.log(`🚀 Servidor en http://localhost:${PORT}`));
     void sweepDrafts();
-    setInterval(sweepDrafts, 60 * 1000).unref();
+    setInterval(sweepDrafts, Number(process.env.DRAFT_SWEEP_MS) || 60 * 1000).unref();   // DRAFT_SWEEP_MS solo para pruebas
   });

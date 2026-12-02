@@ -1,7 +1,23 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { pool } from './db.js';
+
+/**
+ * Tablas base (db/schema.sql). En una base vacía crea todo; en una existente no cambia nada
+ * (solo CREATE ... IF NOT EXISTS). Si falla, se avisa y se sigue con los cambios incrementales.
+ */
+async function ensureBaseTables() {
+  try {
+    const sql = await readFile(path.join(process.cwd(), 'db', 'schema.sql'), 'utf8');
+    await pool.query(sql);
+  } catch (e: any) {
+    console.error('⚠ Esquema base (db/schema.sql) no se pudo aplicar:', e.message);
+  }
+}
 
 /** Cambios de esquema idempotentes: se ejecutan al arrancar y no tocan datos existentes. */
 export async function ensureSchema() {
+  await ensureBaseTables();
   // Documento de identidad del administrador de cada tienda (se guarda en la base: el disco de Render es efímero)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS admin_documents (

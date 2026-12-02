@@ -6,7 +6,9 @@
     "dev": "tsx watch src/index.ts",
     "seed": "tsx src/seed.ts",
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "node --test --test-concurrency=1 test/integration.test.mjs",
+    "db:dump-schema": "node scripts/dump-schema.mjs"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
@@ -33,6 +35,7 @@
     "@types/node": "^20.19.43",
     "@types/nodemailer": "^6.4.15",
     "@types/pg": "^8.11.6",
+    "socket.io-client": "^4.8.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   },

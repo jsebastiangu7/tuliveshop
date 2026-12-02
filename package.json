@@ -6,7 +6,8 @@
     "dev": "tsx watch src/index.ts",
     "seed": "tsx src/seed.ts",
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "node --import tsx --test --test-concurrency=1 \"test/**/*.test.ts\""
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
@@ -33,6 +34,8 @@
     "@types/node": "^20.19.43",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.11.6",
+    "@types/smtp-server": "^3.5.13",
+    "smtp-server": "^3.21.8",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   },
@@ -40,5 +43,8 @@
   "main": "index.js",
   "keywords": [],
   "author": "",
-  "license": "ISC"
+  "license": "ISC",
+  "engines": {
+    "node": ">=22"
+  }
 }

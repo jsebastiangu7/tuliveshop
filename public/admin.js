@@ -2314,10 +2314,14 @@ async function executeWipe() {
   var loginForm = document.querySelector('#view-login form');
   if (loginForm) loginForm.insertAdjacentHTML('beforeend', '<span class="pk-link" id="pkForgotLink">¿Olvidaste tu contraseña?</span>');
   $('pkForgotLink').onclick = function () { fp.classList.add('open'); };
-  var cp = modal('pkChangePwd', 'Crea una nueva contraseña', [{ id: 'pkCpNew', type: 'password', ph: 'Nueva contraseña (mín. 6)' }], 'Guardar contraseña',
+  var cp = modal('pkChangePwd', 'Crea una nueva contraseña', [{ id: 'pkCpNew', type: 'password', ph: 'Nueva contraseña (mín. 8)' }], 'Guardar contraseña',
     function (back) {
       api('/api/auth/admin/change-password', { method: 'POST', body: { new_password: $('pkCpNew').value } })
-        .then(function () { toast('✔ Contraseña actualizada'); back.classList.remove('open'); })
+        .then(function (d) {
+          // Las demás sesiones quedaron cerradas; esta sigue con el token nuevo
+          if (d && d.token) { token = d.token; localStorage.setItem('token', token); }
+          toast('✔ Contraseña actualizada · se cerraron tus otras sesiones'); back.classList.remove('open');
+        })
         .catch(function (e) { $('pkChangePwdErr').textContent = e.message; });
     });
   function moveImport() {

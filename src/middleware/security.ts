@@ -13,7 +13,10 @@ export function securityHeaders(_req: Request, res: Response, next: NextFunction
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; " +
-    "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; " +
+    // 'unsafe-inline' sigue siendo necesario: las páginas usan onclick="..." en el HTML. Quitarlo exige mover
+    // esos manejadores a archivos .js; mientras tanto, todo texto de usuarios se escapa (esc) y se limpia en el servidor.
+    "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; " +
+    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; " +
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com; " +
     "font-src 'self' https://fonts.gstatic.com; " +
     "img-src 'self' data: https:; " +

@@ -3,6 +3,7 @@ import { pool } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import type { AuthRequest } from '../middleware/auth.js';
 import { productAvailable, kitAvailable, lockProducts, kitProductIds, getOrderTotals, money, ensureShipmentFor, draftRules, clientUnpaidQty } from '../services/inventory.js';
+import type { Queryable } from '../services/inventory.js';
 import { emitAdmins, emitUser } from '../realtime.js';
 import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody } from '../services/payments.js';
 import { pushToPortfolio, pushToUsers } from '../services/push.js';
@@ -17,14 +18,34 @@ async function expireStaleOrders(clientId: string) {
     [clientId]);
 }
 
-export async function nextOrderNumber(portfolioId: string): Promise<string> {
-  const { rows: [pf] } = await pool.query(
+/** Siguiente número de pedido de la tienda (solo lectura; para reservarlo usa withOrderNumber). */
+export async function nextOrderNumber(portfolioId: string, db: Queryable = pool): Promise<string> {
+  const { rows: [pf] } = await db.query(
     `SELECT order_prefix, order_digits, order_start FROM portfolios WHERE id = $1`, [portfolioId]);
-  const { rows: [mx] } = await pool.query(
+  const { rows: [mx] } = await db.query(
     `SELECT COALESCE(MAX(CAST(SUBSTRING(order_number FROM '([0-9]+)$') AS INTEGER)), 0) AS m
      FROM orders WHERE portfolio_id = $1`, [portfolioId]);
   const num = Math.max(Number(mx.m) + 1, pf.order_start);
   return `${pf.order_prefix}-${String(num).padStart(pf.order_digits, '0')}`;
+}
+
+/**
+ * Crea un pedido con número consecutivo SIN repetir: los pedidos de una misma tienda se numeran en fila
+ * (bloqueo por tienda dentro de la transacción). Antes, dos clientes creando bolsita a la vez en un live
+ * podían recibir el mismo número. `insert` recibe la transacción y el número, y hace el INSERT.
+ */
+export async function withOrderNumber<T>(portfolioId: string, insert: (db: Queryable, orderNumber: string) => Promise<T>): Promise<T> {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query(`SELECT pg_advisory_xact_lock(hashtext('order-number:' || $1::text))`, [portfolioId]);
+    const result = await insert(db, await nextOrderNumber(portfolioId, db));
+    await db.query('COMMIT');
+    return result;
+  } catch (e) {
+    try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    throw e;
+  } finally { db.release(); }
 }
 
 // ── Cliente: sus bolsitas ─────────────────────────────
@@ -63,12 +84,18 @@ router.post('/', authenticate, requireRole('client'), async (req: AuthRequest, r
       [req.user!.id]);
     if (current) return res.json(current);
 
-    const order_number = await nextOrderNumber(req.user!.portfolio_id!);
     const { holdHours } = await draftRules(req.user!.portfolio_id!);
-    const { rows: [order] } = await pool.query(
-      `INSERT INTO orders (portfolio_id, client_id, order_number, status, expires_at)
-       VALUES ($1, $2, $3, 'draft', NOW() + ($4 || ' hours')::interval) RETURNING *`,
-      [req.user!.portfolio_id, req.user!.id, order_number, String(holdHours)]);
+    const order = await withOrderNumber(req.user!.portfolio_id!, async (db, order_number) => {
+      // Re-chequeo dentro del bloqueo: un doble toque no crea dos bolsitas
+      const { rows: [again] } = await db.query(
+        `SELECT * FROM orders WHERE client_id = $1 AND status IN ('draft','pending_confirm','apartada') ORDER BY created_at ASC LIMIT 1`, [req.user!.id]);
+      if (again) return again;
+      const { rows: [o] } = await db.query(
+        `INSERT INTO orders (portfolio_id, client_id, order_number, status, expires_at)
+         VALUES ($1, $2, $3, 'draft', NOW() + ($4 || ' hours')::interval) RETURNING *`,
+        [req.user!.portfolio_id, req.user!.id, order_number, String(holdHours)]);
+      return o;
+    });
     res.json(order);
   } catch (e) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });

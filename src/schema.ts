@@ -18,6 +18,8 @@ async function ensureBaseTables() {
 /** Cambios de esquema idempotentes: se ejecutan al arrancar y no tocan datos existentes. */
 export async function ensureSchema() {
   await ensureBaseTables();
+  // Sesiones revocables: sube al cambiar clave/PIN o inactivar; los tokens con otra versión dejan de servir
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0`);
   // Documento de identidad del administrador de cada tienda (se guarda en la base: el disco de Render es efímero)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS admin_documents (
@@ -141,6 +143,14 @@ export async function ensureSchema() {
       UPDATE products SET live_code = gen_live_code(r.portfolio_id) WHERE id = r.id;
     END LOOP; END $b$`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS products_live_code_uq ON products (portfolio_id, live_code)`);
+  // Números de pedido únicos por tienda. Si la base ya tiene números repetidos, el índice no se puede crear:
+  // se avisa (con cuántos hay) y el servidor sigue; la numeración nueva ya no repite (withOrderNumber).
+  try {
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_number_uq ON orders (portfolio_id, order_number)`);
+  } catch (e: any) {
+    const { rows: [d] } = await pool.query(`SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM orders GROUP BY portfolio_id, order_number HAVING COUNT(*) > 1) x`);
+    console.error(`⚠ Hay ${d?.n ?? '?'} números de pedido repetidos: no se creó el índice único (${e.message}). Corrígelos y reinicia.`);
+  }
   // Vencimiento global de bolsitas en borrador (barrido cada minuto en index.ts)
   await pool.query(`CREATE INDEX IF NOT EXISTS orders_draft_expiry_idx ON orders (expires_at) WHERE status = 'draft'`);
   // Búsqueda de referencias de transacción repetidas (mismo criterio que normRef en services/payments.ts)

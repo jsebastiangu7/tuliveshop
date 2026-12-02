@@ -10,7 +10,7 @@ import { emitStore } from '../realtime.js';
 import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody, normRef } from '../services/payments.js';
 import { decrypt } from '../utils/encryption.js';
 import { mediaConfigured, mediaBase, signMediaToken, cleanImageUrl } from '../utils/media.js';
-import { nextOrderNumber } from './orders.js';
+import { nextOrderNumber, withOrderNumber } from './orders.js';
 
 const router = Router();
 
@@ -46,7 +46,7 @@ router.get('/dashboard', async (req: AuthRequest, res: Response) => {
     let low = 0;
     for (const pr of prods) if ((avail.get(pr.id) ?? 0) <= Math.max(2, Number(pr.min_stock) || 0)) low++;
     res.json({ ventas: Number(v.ventas), abonos: Number(p.abonos), saldo: Math.max(0, Number(v.ventas) - Number(p.abonos)), abiertos: ab.n, pendientes: rep.n, stockBajo: low, logistica: lg });
-  } catch (e: any) { console.error('Dashboard error:', e); res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { console.error('Dashboard error:', e); serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Panel del dueño: resumen por rango de fechas ─────────────── */
@@ -169,7 +169,7 @@ router.get('/overview', async (req: AuthRequest, res: Response) => {
       aging, debts: debts.slice(0, 8), debtsAll: debts.slice(0, 500),
       alerts: { reportesPendientes: rep!.n, porEnviar: lg!.por_enviar, porVencer: ex!.n, stockBajo, agotados },
     });
-  } catch (e: any) { console.error('Overview error:', e); res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { console.error('Overview error:', e); serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Exportación consolidada (datos para el XLSX) ─────────────── */
@@ -253,7 +253,7 @@ router.get('/export-data', async (req: AuthRequest, res: Response) => {
       out.cartera = rows.map(r => ({ Pedido: r.order_number, Fecha: r.fecha, 'Días abierta': r.age, Cliente: r.cliente || '', WhatsApp: decrypt(String(r.whatsapp || '')), Estado: r.status, Total: r.total, Abonado: r.paid, Saldo: r.total - r.paid }));
     }
     res.json({ from, to, sheets: out });
-  } catch (e: any) { console.error('Export error:', e); res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { console.error('Export error:', e); serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Analítica ─────────────── */
@@ -291,7 +291,7 @@ router.get('/analytics', async (req: AuthRequest, res: Response) => {
     const recentOrders = []; for (const o of recent) recentOrders.push({ ...o, ...(await getOrderTotals(o.id)) });
     const { rows: [lg] } = await pool.query(`SELECT COUNT(*) FILTER (WHERE status IN ('por_enviar','guardado'))::int AS por_enviar, COUNT(*) FILTER (WHERE status = 'enviado')::int AS enviados FROM shipments WHERE portfolio_id = $1`, [pf]);
     res.json({ salesLines, paysMonth, inventory: { totalCosto, totalEnvio, over90, over90Pct: totalCosto > 0 ? (over90 / totalCosto) * 100 : 0 }, lowStock, stockRows, recentOrders, logistica: lg });
-  } catch (e: any) { console.error('Analytics error:', e); res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { console.error('Analytics error:', e); serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Productos ─────────────── */
@@ -321,7 +321,7 @@ router.get('/products/:id/buyers', async (req: AuthRequest, res: Response) => {
     }
     const buyers = [...by.values()].sort((x, y) => y.qty - x.qty || x.name.localeCompare(y.name));
     res.json({ product: prod.name, total: buyers.reduce((a, b) => a + b.qty, 0), buyers });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.get('/products', async (req: AuthRequest, res: Response) => {
@@ -333,7 +333,7 @@ router.get('/products', async (req: AuthRequest, res: Response) => {
       const available = avail.get(p.id) ?? 0;
       return { ...p, available, status: stockStatus(available, p.min_stock) };
     }));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 // Permiso para subir una foto de producto a SiteGround (ver utils/media.ts)
@@ -371,7 +371,7 @@ router.post('/products', async (req: AuthRequest, res: Response) => {
       [pf, category_id || null, String(name).trim(), code ? String(code).trim() : null, Number(cost) || 0, Number(shipping_cost) || 0, Number(price) || 0, Math.max(0, Math.floor(Number(stock) || 0)), Math.max(0, Math.floor(Number(min_stock) || 0)), purchase_date || null, lc.code]);
     if (img) { await pool.query(`UPDATE products SET image_url=$2 WHERE id=$1`, [p.id, img.url]); p.image_url = img.url; }
     res.json(p);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 const PRODUCT_FIELDS = ['name', 'code', 'live_code', 'category_id', 'cost', 'shipping_cost', 'price', 'stock', 'min_stock', 'purchase_date'];
@@ -394,7 +394,7 @@ router.put('/products/:id', async (req: AuthRequest, res: Response) => {
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
     if (img) { await pool.query(`UPDATE products SET image_url=$3 WHERE id=$1 AND portfolio_id=$2`, [p.id, pf, img.url]); p.image_url = img.url; }
     res.json(p);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/products/:id/stock', async (req: AuthRequest, res: Response) => {
@@ -404,7 +404,7 @@ router.post('/products/:id/stock', async (req: AuthRequest, res: Response) => {
     const { rows: [p] } = await pool.query(`UPDATE products SET stock = stock + $3, purchase_date = COALESCE($4, purchase_date) WHERE id=$1 AND portfolio_id=$2 RETURNING *`, [req.params.id, pf, qty, req.body.fecha || null]);
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
     res.json(p);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/products/:id', async (req: AuthRequest, res: Response) => {
@@ -416,7 +416,7 @@ router.delete('/products/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM products WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pf]);
     if (!rowCount) return res.status(404).json({ error: 'Producto no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Categorías (CON CONTEO Y BLOQUEO) ─────────────── */
@@ -431,7 +431,7 @@ router.get('/categories', async (req: AuthRequest, res: Response) => {
        GROUP BY c.id, c.name 
        ORDER BY c.name`, [pf]);
     res.json(rows);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/categories', async (req: AuthRequest, res: Response) => {
@@ -443,7 +443,7 @@ router.post('/categories', async (req: AuthRequest, res: Response) => {
     if (dupN) return res.status(400).json({ error: 'Esa categoría ya existe' });
     const { rows: [c] } = await pool.query(`INSERT INTO categories (portfolio_id, name) VALUES ($1,$2) RETURNING *`, [pf, name]);
     res.json(c);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/categories/:id', async (req: AuthRequest, res: Response) => {
@@ -457,7 +457,7 @@ router.put('/categories/:id', async (req: AuthRequest, res: Response) => {
     const { rows: [c] } = await pool.query(`UPDATE categories SET name=$3 WHERE id=$1 AND portfolio_id=$2 RETURNING *`, [req.params.id, pf, name]);
     if (!c) return res.status(404).json({ error: 'Categoría no encontrada' });
     res.json(c);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 // Eliminar categoría. Si tiene productos hay que decidir a dónde van: ?move_to=<id de otra categoría> o ?move_to=none (sin categoría)
@@ -485,7 +485,7 @@ router.delete('/categories/:id', async (req: AuthRequest, res: Response) => {
     res.json({ ok: true, moved: cnt.n });
   } catch (e: any) {
     try { await db.query('ROLLBACK'); } catch { /* cerrada */ }
-    res.status(500).json({ error: 'Error del servidor: ' + e.message });
+    serverError(res, e, 'Error del servidor');
   } finally { db.release(); }
 });
 
@@ -500,7 +500,7 @@ router.get('/kits', async (req: AuthRequest, res: Response) => {
       out.push({ ...k, components: comps, available: await kitAvailable(k.id) });
     }
     res.json(out);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/kits', async (req: AuthRequest, res: Response) => {
@@ -512,7 +512,7 @@ router.post('/kits', async (req: AuthRequest, res: Response) => {
     const { rows: [k] } = await pool.query(`INSERT INTO kits (portfolio_id, name, price) VALUES ($1,$2,$3) RETURNING *`, [pf, String(name).trim(), Number(price) || 0]);
     for (const c of components) await pool.query(`INSERT INTO kit_components (kit_id, product_id, quantity) VALUES ($1,$2,$3)`, [k.id, c.product_id, Math.max(1, Math.floor(Number(c.quantity) || 1))]);
     res.json(k);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/kits/:id', async (req: AuthRequest, res: Response) => {
@@ -526,7 +526,7 @@ router.put('/kits/:id', async (req: AuthRequest, res: Response) => {
       for (const c of components) await pool.query(`INSERT INTO kit_components (kit_id, product_id, quantity) VALUES ($1,$2,$3)`, [k.id, c.product_id, Math.max(1, Math.floor(Number(c.quantity) || 1))]);
     }
     res.json(k);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/kits/:id', async (req: AuthRequest, res: Response) => {
@@ -536,7 +536,7 @@ router.delete('/kits/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM kits WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Kit no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Clientes (CON DESENCRIPTACIÓN CORREGIDA) ─────────────── */
@@ -564,7 +564,7 @@ router.get('/clients', async (req: AuthRequest, res: Response) => {
       paid: Number(r.paid),
       balance: Math.max(0, Number(r.total) - Number(r.paid))
     })));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/clients', async (req: AuthRequest, res: Response) => {
@@ -581,7 +581,7 @@ router.post('/clients', async (req: AuthRequest, res: Response) => {
     const { rows: [c] } = await pool.query(`INSERT INTO users (portfolio_id, role, whatsapp, pin_hash, name, city, address, status) VALUES ($1,'client',$2,$3,$4,$5,$6,'Activo') RETURNING id, name, whatsapp, city, address, status`,
       [pf, tel, pinHash, String(name).trim(), city || null, address || null]);
     res.json(c);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 
@@ -614,7 +614,7 @@ router.post('/clients/invite-pending', async (req: AuthRequest, res: Response) =
       out.push({ id: c.id, name: c.name, whatsapp: wa, link, wa_url: 'https://wa.me/' + waNumber(wa) + '?text=' + encodeURIComponent(inviteMessage(c.name, st?.name || 'tu tienda', link)) });
     }
     res.json({ hours: INVITE_HOURS, invites: out });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.post('/clients/:id/invite', async (req: AuthRequest, res: Response) => {
   try {
@@ -627,7 +627,7 @@ router.post('/clients/:id/invite', async (req: AuthRequest, res: Response) => {
     const link = await makeInvite(c.id);
     const message = inviteMessage(c.name, st?.name || 'tu tienda', link);
     res.json({ name: c.name, whatsapp: wa, link, message, hours: INVITE_HOURS, wa_url: 'https://wa.me/' + waNumber(wa) + '?text=' + encodeURIComponent(message) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/clients/:id', async (req: AuthRequest, res: Response) => {
@@ -643,7 +643,7 @@ router.put('/clients/:id', async (req: AuthRequest, res: Response) => {
       [req.params.id, pf, String(name || '').trim(), tel, city || null, address || null, status || 'Activo']);
     if (!c) return res.status(404).json({ error: 'Cliente no encontrado' });
     res.json(c);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Pedidos (CON RUTA POST AGREGADA) ─────────────── */
@@ -658,17 +658,15 @@ router.post('/orders', async (req: AuthRequest, res: Response) => {
     if (!cl) return res.status(404).json({ error: 'Cliente no encontrado en esta tienda' });
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.date || '')) ? String(req.body.date) : null;
     const notes = String(req.body.notes || '').trim().slice(0, 500) || null;   // pedidos creados por el admin no vencen
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const order_number = await nextOrderNumber(pf);
-        const { rows: [o] } = await pool.query(
-          `INSERT INTO orders (portfolio_id, client_id, order_number, status, notes, expires_at, created_at)
-           VALUES ($1,$2,$3,$4,$5,NULL, COALESCE((($6::date)::timestamp + interval '12 hours') AT TIME ZONE '${TZ}', NOW())) RETURNING *`,
-          [pf, client_id, order_number, status, notes, date]);
-        return res.json(o);
-      } catch (e: any) { if (e.code === '23505' && attempt < 3) continue; throw e; }   // número de pedido repetido por concurrencia: reintenta
-    }
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+    const o = await withOrderNumber(pf, async (db, order_number) => {   // numeración en fila: no se repiten números
+      const { rows: [row] } = await db.query(
+        `INSERT INTO orders (portfolio_id, client_id, order_number, status, notes, expires_at, created_at)
+         VALUES ($1,$2,$3,$4,$5,NULL, COALESCE((($6::date)::timestamp + interval '12 hours') AT TIME ZONE '${TZ}', NOW())) RETURNING *`,
+        [pf, client_id, order_number, status, notes, date]);
+      return row;
+    });
+    return res.json(o);
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.get('/orders', async (req: AuthRequest, res: Response) => {
@@ -687,13 +685,13 @@ router.get('/orders', async (req: AuthRequest, res: Response) => {
        WHERE o.portfolio_id=$1 AND ($2 = '' OR o.status=$2) AND ($3 = '' OR LOWER(o.order_number) LIKE '%'||$3||'%' OR LOWER(COALESCE(u.name,'')) LIKE '%'||$3||'%')
        ORDER BY o.created_at DESC LIMIT 500`, [pf, status, q]);
     res.json(rows.map(o => ({ ...o, balance: Math.max(0, Number(o.total) - Number(o.paid)) })));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 // Vista previa del próximo número de pedido (Ventas); el número definitivo se asigna al guardar
 router.get('/orders/next-number', async (req: AuthRequest, res: Response) => {
   try { res.json({ order_number: await nextOrderNumber(pfOf(req)) }); }
-  catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.get('/orders/:id', async (req: AuthRequest, res: Response) => {
@@ -704,7 +702,7 @@ router.get('/orders/:id', async (req: AuthRequest, res: Response) => {
     const { rows: items } = await pool.query(`SELECT oi.id, oi.product_id, oi.kit_id, oi.quantity, oi.price, oi.added_at, p.name AS product_name, k.name AS kit_name FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id LEFT JOIN kits k ON k.id=oi.kit_id WHERE oi.order_id=$1 ORDER BY oi.added_at`, [o.id]);
     const { rows: payments } = await pool.query(`SELECT * FROM payments WHERE order_id=$1 ORDER BY payment_date, created_at`, [o.id]);
     res.json({ ...o, items, payments, ...(await getOrderTotals(o.id)) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/orders/:id', async (req: AuthRequest, res: Response) => {
@@ -720,7 +718,7 @@ router.put('/orders/:id', async (req: AuthRequest, res: Response) => {
     const { rows: [up] } = await pool.query(`UPDATE orders SET status=$3, notes=$4, expires_at=$5, updated_at=NOW() WHERE id=$1 AND portfolio_id=$2 RETURNING *`, [req.params.id, pf, newStatus, notes !== undefined ? notes : o.notes, newExpires]);
     if (newStatus === 'paid' && o.status !== 'paid') await ensureShipmentFor(o.id, pf);
     res.json(up);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/orders/:id/items', async (req: AuthRequest, res: Response) => {
@@ -763,7 +761,7 @@ router.post('/orders/:id/items', async (req: AuthRequest, res: Response) => {
     res.json({ ok: true, ...(await getOrderTotals(order.id)) });
   } catch (e: any) {
     try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
-    res.status(500).json({ error: 'Error del servidor: ' + e.message });
+    serverError(res, e, 'Error del servidor');
   } finally {
     db.release();
   }
@@ -814,7 +812,7 @@ router.put('/orders/:id/items/:itemId', async (req: AuthRequest, res: Response) 
     res.json({ ok: true, ...(await getOrderTotals(order.id)) });
   } catch (e: any) {
     try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
-    res.status(500).json({ error: 'Error del servidor: ' + e.message });
+    serverError(res, e, 'Error del servidor');
   } finally { db.release(); }
 });
 
@@ -826,7 +824,7 @@ router.delete('/orders/:id/items/:itemId', async (req: AuthRequest, res: Respons
     if (['canceled', 'expired'].includes(order.status)) return res.status(400).json({ error: 'Pedido cerrado' });
     await pool.query(`DELETE FROM order_items WHERE id=$1 AND order_id=$2`, [req.params.itemId, order.id]);
     res.json({ ok: true, ...(await getOrderTotals(order.id)) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Abonos (CON AUTO-CAMBIO A PAGADA) ─────────────── */
@@ -877,7 +875,7 @@ router.get('/payments', async (req: AuthRequest, res: Response) => {
        WHERE pa.portfolio_id = $1
        ORDER BY pa.payment_date DESC, pa.created_at DESC LIMIT 50`, [pf]);
     res.json(rows);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /** Editar un abono (monto, fecha, medio, referencia). Recalcula el estado de la bolsita. */
@@ -920,7 +918,7 @@ router.put('/payments/:id', async (req: AuthRequest, res: Response) => {
       await pool.query(`UPDATE orders SET status='apartada', updated_at=NOW() WHERE id=$1`, [pay.order_id]);
     }
     res.json({ ok: true, new_status: newStatus, ...totals });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/payments/:id', async (req: AuthRequest, res: Response) => {
@@ -937,7 +935,7 @@ router.delete('/payments/:id', async (req: AuthRequest, res: Response) => {
       await pool.query(`UPDATE orders SET status='apartada', updated_at=NOW() WHERE id=$1`, [pay.order_id]);
     }
     res.json({ ok: true, new_status: newStatus, ...totals });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Logística ─────────────── */
@@ -947,7 +945,7 @@ router.get('/logistics', async (req: AuthRequest, res: Response) => {
     const st = req.query.status ? String(req.query.status) : '';
     const { rows } = await pool.query(`SELECT s.*, o.order_number, o.status AS order_status, u.name AS client_name, u.whatsapp AS client_whatsapp, u.city AS client_city, u.address AS client_address FROM shipments s JOIN orders o ON o.id = s.order_id LEFT JOIN users u ON u.id = o.client_id WHERE s.portfolio_id = $1 AND ($2 = '' OR s.status = $2) ORDER BY s.created_at DESC`, [pf, st]);
     res.json(rows);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/logistics/:id', async (req: AuthRequest, res: Response) => {
@@ -983,7 +981,7 @@ router.put('/logistics/:id', async (req: AuthRequest, res: Response) => {
       emitStore(pf, 'stock-updated');
     }
     res.json(up);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 
@@ -1041,7 +1039,7 @@ router.get('/expenses', async (req: AuthRequest, res: Response) => {
     const { rows } = await pool.query(`SELECT * FROM expenses WHERE portfolio_id=$1 AND expense_date BETWEEN $2 AND $3 ORDER BY expense_date DESC, created_at DESC LIMIT 2000`, [pf, rg.from, rg.to]);
     const { rows: cats } = await pool.query(`SELECT DISTINCT category FROM expenses WHERE portfolio_id=$1 ORDER BY category`, [pf]);
     res.json({ from: rg.from, to: rg.to, expenses: rows.map(expRow), categories: cats.map((c: any) => c.category) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.post('/expenses', async (req: AuthRequest, res: Response) => {
   try {
@@ -1050,14 +1048,14 @@ router.post('/expenses', async (req: AuthRequest, res: Response) => {
     const { rows: [r] } = await pool.query(`INSERT INTO expenses (portfolio_id, expense_date, concept, category, amount, payment_method, note) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
       [pfOf(req), date, v.concept, v.category, v.amount, v.payment_method, v.note]);
     res.json(expRow(r));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.get('/expenses/recurring', async (req: AuthRequest, res: Response) => {
   try {
     await materializeRecurring(pfOf(req));
     const { rows } = await pool.query(`SELECT * FROM expense_recurring WHERE portfolio_id=$1 ORDER BY active DESC, concept`, [pfOf(req)]);
     res.json(rows.map(recRow));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.post('/expenses/recurring', async (req: AuthRequest, res: Response) => {
   try {
@@ -1069,7 +1067,7 @@ router.post('/expenses/recurring', async (req: AuthRequest, res: Response) => {
     await materializeRecurring(pfOf(req));
     const { rows: [fresh] } = await pool.query(`SELECT * FROM expense_recurring WHERE id=$1`, [r.id]);
     res.json(recRow(fresh));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.put('/expenses/recurring/:id', async (req: AuthRequest, res: Response) => {
   try {
@@ -1086,14 +1084,14 @@ router.put('/expenses/recurring/:id', async (req: AuthRequest, res: Response) =>
     const { rows: [r] } = await pool.query(`UPDATE expense_recurring SET concept=$3, category=$4, amount=$5, note=$6, active=$7, next_due=$8 WHERE id=$1 AND portfolio_id=$2 RETURNING *`,
       [cur.id, pf, v.concept, v.category, v.amount, v.note, active, next]);
     res.json(recRow(r));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.delete('/expenses/recurring/:id', async (req: AuthRequest, res: Response) => {
   try {
     const { rowCount } = await pool.query(`DELETE FROM expense_recurring WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Gasto fijo no encontrado' });
     res.json({ ok: true });   // los gastos ya registrados se conservan
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.put('/expenses/:id', async (req: AuthRequest, res: Response) => {
   try {
@@ -1103,14 +1101,14 @@ router.put('/expenses/:id', async (req: AuthRequest, res: Response) => {
       [req.params.id, pfOf(req), v.concept, v.category, v.amount, v.payment_method, v.note, date]);
     if (!r) return res.status(404).json({ error: 'Gasto no encontrado' });
     res.json(expRow(r));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 router.delete('/expenses/:id', async (req: AuthRequest, res: Response) => {
   try {
     const { rowCount } = await pool.query(`DELETE FROM expenses WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Gasto no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* Resumen financiero del rango + serie de los últimos 12 meses (hasta el mes de "to") */
@@ -1151,7 +1149,7 @@ router.get('/finance/summary', async (req: AuthRequest, res: Response) => {
       gastos_total: gastos.reduce((a: number, r: any) => a + r.total, 0), gastos_por_categoria: gastos,
       last_expense_date: last.rows[0]?.d || null, today: bogotaToday(), months,
     });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Objetivos y Donaciones ─────────────── */
@@ -1159,7 +1157,7 @@ router.get('/goals', async (req: AuthRequest, res: Response) => {
   try {
     const { rows } = await pool.query(`SELECT g.*, COALESCE(SUM(gp.amount),0)::float AS contributed FROM goals g LEFT JOIN goal_payments gp ON gp.goal_id = g.id WHERE g.portfolio_id = $1 GROUP BY g.id ORDER BY g.created_at`, [pfOf(req)]);
     res.json(rows.map(r => ({ ...r, target: Number(r.target), contributed: Number(r.contributed) })));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/goals', async (req: AuthRequest, res: Response) => {
@@ -1169,7 +1167,7 @@ router.post('/goals', async (req: AuthRequest, res: Response) => {
     if (cnt.n >= 3) return res.status(400).json({ error: 'Máximo tres objetivos por tienda' });
     const { rows: [g] } = await pool.query(`INSERT INTO goals (portfolio_id, name, target) VALUES ($1,$2,$3) RETURNING *`, [pf, String(req.body.name || '').trim(), Number(req.body.target) || 0]);
     res.json({ ...g, target: Number(g.target), contributed: 0 });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/goals/:id', async (req: AuthRequest, res: Response) => {
@@ -1179,7 +1177,7 @@ router.put('/goals/:id', async (req: AuthRequest, res: Response) => {
       [req.params.id, pf, req.body.name !== undefined ? String(req.body.name).trim() : null, req.body.target !== undefined ? Number(req.body.target) || null : null, req.body.active !== undefined ? !!req.body.active : null]);
     if (!g) return res.status(404).json({ error: 'Objetivo no encontrado' });
     res.json(g);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/goals/:id', async (req: AuthRequest, res: Response) => {
@@ -1187,7 +1185,7 @@ router.delete('/goals/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM goals WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Objetivo no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/goals/:id/payments', async (req: AuthRequest, res: Response) => {
@@ -1199,7 +1197,7 @@ router.post('/goals/:id/payments', async (req: AuthRequest, res: Response) => {
     if (!g) return res.status(404).json({ error: 'Objetivo no encontrado' });
     const { rows: [p] } = await pool.query(`INSERT INTO goal_payments (portfolio_id, goal_id, amount, payment_date) VALUES ($1,$2,$3,$4) RETURNING *`, [pf, g.id, amount, req.body.payment_date || new Date().toISOString().slice(0, 10)]);
     res.json(p);
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/goal-payments/:id', async (req: AuthRequest, res: Response) => {
@@ -1207,14 +1205,14 @@ router.delete('/goal-payments/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM goal_payments WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Aporte no encontrado' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.get('/donations', async (req: AuthRequest, res: Response) => {
   try {
     const { rows } = await pool.query(`SELECT * FROM donations WHERE portfolio_id=$1 ORDER BY donation_date DESC, created_at DESC`, [pfOf(req)]);
     res.json(rows.map(r => ({ ...r, amount: Number(r.amount) })));
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.post('/donations', async (req: AuthRequest, res: Response) => {
@@ -1226,7 +1224,7 @@ router.post('/donations', async (req: AuthRequest, res: Response) => {
     const { rows: [d] } = await pool.query(`INSERT INTO donations (portfolio_id, entity, amount, certificate, donation_date, note, kind) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
       [pf, entity, amount, req.body.certificate || null, req.body.donation_date || new Date().toISOString().slice(0, 10), req.body.note || null, ['diezmo', 'ofrenda', 'donacion'].includes(req.body.kind) ? req.body.kind : 'donacion']);
     res.json({ ...d, amount: Number(d.amount) });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.delete('/donations/:id', async (req: AuthRequest, res: Response) => {
@@ -1234,12 +1232,13 @@ router.delete('/donations/:id', async (req: AuthRequest, res: Response) => {
     const { rowCount } = await pool.query(`DELETE FROM donations WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pfOf(req)]);
     if (!rowCount) return res.status(404).json({ error: 'Donación no encontrada' });
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Configuración ─────────────── */
 import { cleanTheme, BAGS_ICONS, bagsIcon } from '../utils/theme.js';
 import { cleanWallet, effectiveWallet } from '../utils/wallets.js';
+import { serverError } from '../utils/http.js';
 function parseTheme(raw?: string): any { try { return raw ? cleanTheme(JSON.parse(raw)) : null; } catch { return null; } }
 
 router.get('/settings', async (req: AuthRequest, res: Response) => {
@@ -1264,7 +1263,7 @@ router.get('/settings', async (req: AuthRequest, res: Response) => {
       profit_config: map.profit_config ? JSON.parse(map.profit_config) : null,
       theme: parseTheme(map.theme),
     });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 router.put('/settings', async (req: AuthRequest, res: Response) => {
@@ -1298,7 +1297,7 @@ router.put('/settings', async (req: AuthRequest, res: Response) => {
       }
     }
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });
 
 /* ─────────────── Importador JSON (CON LECTURA FLEXIBLE DE WHATSAPP) ─────────────── */
@@ -1342,7 +1341,7 @@ router.get('/backup-json', async (req: AuthRequest, res: Response) => {
       orders: orders.rows.map((o: any) => ({ id: o.order_number, cliente: o.cliente || '', fecha: o.fecha, estado: BACKUP_STATUS[o.status] || 'Pendiente', notas: o.notes || '', lineas: linesByOrder.get(o.id) || [] })),
       payments: pays.rows.map((p: any) => ({ pedido: p.pedido, fecha: p.fecha, valor: p.valor, medio: p.medio || 'Transferencia', referencia: p.referencia || '', nota: p.nota || '' })),
     });
-  } catch (e: any) { console.error('ERROR backup-json:', e); res.status(500).json({ error: 'Error al exportar: ' + e.message }); }
+  } catch (e: any) { console.error('ERROR backup-json:', e); serverError(res, e, 'Error al exportar'); }
 });
 
 router.post('/import-json', async (req: AuthRequest, res: Response) => {
@@ -1456,7 +1455,7 @@ router.post('/import-json', async (req: AuthRequest, res: Response) => {
   } catch (e: any) {
     await client.query('ROLLBACK');
     console.error('ERROR import-json:', e);
-    res.status(500).json({ error: 'Error al importar: ' + (e.message || 'desconocido') });
+    serverError(res, e, 'Error al importar');
   } finally {
     client.release();
   }
@@ -1496,7 +1495,7 @@ router.post('/wipe', async (req: AuthRequest, res: Response) => {
     }
   } catch (e: any) {
     console.error('ERROR wipe:', e);
-    res.status(500).json({ error: 'Error al borrar la tienda: ' + (e.message || 'desconocido') });
+    serverError(res, e, 'Error al borrar la tienda');
   }
 });
 
@@ -1508,7 +1507,7 @@ router.get('/orders/reports/pending', async (req: AuthRequest, res: Response) =>
     res.json(rows);
   } catch (e: any) {
     console.error('Error reports pending:', e);
-    res.status(500).json({ error: 'Error al cargar reportes: ' + e.message });
+    serverError(res, e, 'Error al cargar reportes');
   }
 });
 

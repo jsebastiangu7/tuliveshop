@@ -24,6 +24,8 @@ const PA = '11111111-1111-1111-1111-111111111111', PB = '22222222-2222-2222-2222
 const ADMIN_ID = 'aaaaaaaa-0000-0000-0000-000000000001', ADMIN_B_ID = 'bbbbbbbb-0000-0000-0000-000000000001', SUPER_ID = 'ffffffff-0000-0000-0000-000000000001';
 const C1_ID = 'cccccccc-0000-0000-0000-000000000001', C2_ID = 'cccccccc-0000-0000-0000-000000000002';
 const PROD = 'dddddddd-0000-0000-0000-000000000001';
+const ADMIN_C_ID = 'aaaaaaaa-0000-0000-0000-000000000003';   // admin con cambio de contraseña obligatorio
+const ENC_KEY = 'clave-de-prueba-' + Math.random();
 const tok = (id, role, pf) => jwt.sign({ id, role, portfolio_id: pf }, SECRET);
 const ADMIN = tok(ADMIN_ID, 'admin', PA), ADMIN_B = tok(ADMIN_B_ID, 'admin', PB), SUPER = tok(SUPER_ID, 'super_admin', null);
 const C1 = tok(C1_ID, 'client', PA), C2 = tok(C2_ID, 'client', PA);
@@ -45,7 +47,7 @@ before(async () => {
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     env: {
-      ...process.env, PORT: String(PORT), JWT_SECRET: SECRET, DRAFT_SWEEP_MS: '1000', DATABASE_URL: '',
+      ...process.env, PORT: String(PORT), JWT_SECRET: SECRET, DRAFT_SWEEP_MS: '1000', DATABASE_URL: '', ENCRYPTION_KEY: ENC_KEY,
       DB_HOST: dbUrl.hostname, DB_PORT: dbUrl.port || '5432', DB_USER: decodeURIComponent(dbUrl.username),
       DB_PASSWORD: decodeURIComponent(dbUrl.password), DB_NAME: dbUrl.pathname.slice(1), DB_SSL: dbUrl.searchParams.get('sslmode') === 'require' ? 'true' : 'false',
     },
@@ -66,7 +68,9 @@ before(async () => {
       ('${ADMIN_B_ID}', '${PB}', 'admin', 'Admin B', 'b@test.local', NULL),
       ('${C1_ID}', '${PA}', 'client', 'Cliente 1', 'c@test.local', '3000000001'),
       ('${C2_ID}', '${PA}', 'client', 'Cliente 2', 'c@test.local', '3000000002');
-    INSERT INTO products (id, portfolio_id, name, price, stock) VALUES ('${PROD}', '${PA}', 'Aretes', 20000, 15);`);
+    INSERT INTO products (id, portfolio_id, name, price, stock) VALUES ('${PROD}', '${PA}', 'Aretes', 20000, 15);
+    INSERT INTO users (id, portfolio_id, role, name, email, must_change_password) VALUES ('${ADMIN_C_ID}', '${PA}', 'admin', 'Admin C', 'ac@test.local', TRUE);
+    INSERT INTO users (portfolio_id, role, name, whatsapp) SELECT '${PA}', 'client', 'Masivo ' || g, '31000000' || lpad(g::text, 2, '0') FROM generate_series(1, 20) g;`);
 
   const mk = (auth, key) => new Promise((res, rej) => {
     const s = io(B, { auth, transports: ['websocket'] });
@@ -194,4 +198,92 @@ test('tiempo real: cada quien recibe solo lo suyo', async () => {
   assert.equal(n('c1', 'report-resolved'), 1);
   assert.ok(got.c1.filter(x => x[0] === 'report-resolved').every(x => x[1].clientId === C1_ID));
   assert.equal(n('c2', 'report-resolved'), 1);
+});
+
+test('cambiar la contraseña cierra las demás sesiones y entrega un token nuevo', async () => {
+  const old = tok(ADMIN_C_ID, 'admin', PA);
+  assert.equal((await call(old, 'GET', '/api/admin/settings')).status, 200);
+  let r = await call(old, 'POST', '/api/auth/admin/change-password', { new_password: 'corta' });
+  assert.equal(r.status, 400, 'mínimo 8 caracteres');
+  r = await call(old, 'POST', '/api/auth/admin/change-password', { new_password: 'NuevaClave2026' });
+  assert.equal(r.status, 200, r.body.error);
+  assert.ok(r.body.token, 'devuelve token nuevo');
+  assert.equal((await call(old, 'GET', '/api/admin/settings')).status, 401, 'el token anterior ya no sirve');
+  const fresh = r.body.token;
+  assert.equal((await call(fresh, 'GET', '/api/admin/settings')).status, 200, 'el token nuevo sí');
+  // Ya no es el cambio obligatorio: exige la contraseña actual
+  r = await call(fresh, 'POST', '/api/auth/admin/change-password', { new_password: 'OtraClave2026', current_password: 'equivocada' });
+  assert.equal(r.status, 400);
+  r = await call(fresh, 'POST', '/api/auth/admin/change-password', { new_password: 'OtraClave2026', current_password: 'NuevaClave2026' });
+  assert.equal(r.status, 200, r.body.error);
+  // El super administrador lo inactiva: su sesión se cierra al instante
+  const latest = r.body.token;
+  assert.equal((await call(SUPER, 'PUT', `/api/super/admins/${ADMIN_C_ID}`, { status: 'Inactivo' })).status, 200);
+  assert.equal((await call(latest, 'GET', '/api/admin/settings')).status, 401);
+});
+
+test('cambiar el PIN cierra las sesiones anteriores del cliente y entrega token nuevo', async () => {
+  const old = tok(C2_ID, 'client', PA);
+  const r = await call(old, 'POST', '/api/auth/client/change-pin', { new_pin: '482913' });
+  assert.equal(r.status, 200, r.body.error);
+  assert.ok(r.body.token && r.body.tokens[C2_ID]);
+  assert.equal((await call(old, 'GET', '/api/orders/mine')).status, 401);
+  assert.equal((await call(r.body.token, 'GET', '/api/orders/mine')).status, 200);
+});
+
+test('números de pedido: 20 clientes a la vez reciben números distintos; doble toque = una bolsita', async () => {
+  const { rows } = await pool.query(`SELECT id FROM users WHERE name LIKE 'Masivo %'`);
+  const res = await Promise.all(rows.map(u => call(tok(u.id, 'client', PA), 'POST', '/api/orders')));
+  assert.ok(res.every(r => r.status === 200), JSON.stringify(res.filter(r => r.status !== 200)));
+  const nums = res.map(r => r.body.order_number);
+  assert.equal(new Set(nums).size, 20, 'sin números repetidos');
+  const t = tok(rows[0].id, 'client', PA);
+  await pool.query(`UPDATE orders SET status = 'canceled' WHERE client_id = $1`, [rows[0].id]);
+  const two = await Promise.all([call(t, 'POST', '/api/orders'), call(t, 'POST', '/api/orders')]);
+  assert.equal(two[0].body.id, two[1].body.id, 'el doble toque devuelve la misma bolsita');
+  assert.ok(await one(`SELECT 1 FROM pg_indexes WHERE indexname = 'orders_number_uq'`), 'índice único creado');
+});
+
+test('documentos de identidad: se guardan cifrados y se descargan intactos', async () => {
+  const pdf = Buffer.from('%PDF-1.4 cedula de prueba ' + 'x'.repeat(500));
+  const r = await call(SUPER, 'PUT', `/api/super/admins/${ADMIN_ID}/document`, { id_document: { name: 'cedula.pdf', type: 'application/pdf', data: pdf.toString('base64'), consent: true } });
+  assert.equal(r.status, 200, r.body.error);
+  const stored = await one(`SELECT data FROM admin_documents WHERE user_id = $1`, [ADMIN_ID]);
+  assert.equal(stored.subarray(0, 5).toString(), 'TLSD1', 'en la base está cifrado');
+  assert.ok(!stored.includes(Buffer.from('cedula de prueba')), 'el contenido no aparece en claro');
+  const dl = await fetch(`${B}/api/super/admins/${ADMIN_ID}/document`, { headers: { Authorization: 'Bearer ' + SUPER } });
+  assert.equal(dl.status, 200);
+  assert.ok(Buffer.from(await dl.arrayBuffer()).equals(pdf), 'se descarga idéntico');
+
+  // Documento antiguo sin cifrar → se cifra con encryptLegacyDocuments (lo que hace el servidor al arrancar)
+  await pool.query(`INSERT INTO admin_documents (user_id, portfolio_id, file_name, mime_type, size_bytes, data) VALUES ($1, $2, 'viejo.pdf', 'application/pdf', 4, $3)`, [ADMIN_B_ID, PB, Buffer.from('%PDF')]);
+  Object.assign(process.env, { ENCRYPTION_KEY: ENC_KEY, DATABASE_URL: '', DB_HOST: dbUrl.hostname, DB_PORT: dbUrl.port || '5432', DB_USER: decodeURIComponent(dbUrl.username), DB_PASSWORD: decodeURIComponent(dbUrl.password), DB_NAME: dbUrl.pathname.slice(1) });
+  const { encryptLegacyDocuments } = await import('../src/utils/docCrypto.ts');
+  const { pool: appPool } = await import('../src/db.ts');
+  await encryptLegacyDocuments();
+  await appPool.end();
+  const legacy = await one(`SELECT data FROM admin_documents WHERE user_id = $1`, [ADMIN_B_ID]);
+  assert.equal(legacy.subarray(0, 5).toString(), 'TLSD1');
+  const dl2 = await fetch(`${B}/api/super/admins/${ADMIN_B_ID}/document`, { headers: { Authorization: 'Bearer ' + SUPER } });
+  assert.equal(Buffer.from(await dl2.arrayBuffer()).toString(), '%PDF');
+});
+
+test('errores: sin detalles internos, cuerpo grande rechazado y texto del cliente limpio', async () => {
+  const r = await call(ADMIN, 'GET', '/api/admin/orders/no-es-un-id');
+  assert.ok([404, 500].includes(r.status));
+  assert.doesNotMatch(JSON.stringify(r.body), /invalid input|syntax|uuid|relation|column/i, 'no expone SQL');
+
+  const big = await fetch(`${B}/api/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + C1 }, body: JSON.stringify({ x: 'a'.repeat(2 * 1024 * 1024) }) });
+  assert.equal(big.status, 413);
+  assert.match((await big.json()).error, /demasiado grandes/);
+
+  const bad = await fetch(`${B}/api/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + C1 }, body: '{roto' });
+  assert.equal(bad.status, 400);
+
+  const me = await call(C1, 'PUT', '/api/auth/client/me', { name: '<img src=x onerror=alert(1)>Ana', city: 'Cali<script>', address: 'Calle 1' });
+  assert.equal(me.status, 200, me.body.error);
+  assert.equal(await one(`SELECT name FROM users WHERE id = $1`, [C1_ID]), 'img src=x onerror=alert(1)Ana');
+  assert.equal(await one(`SELECT city FROM users WHERE id = $1`, [C1_ID]), 'Caliscript');
+  const em = await call(C1, 'PUT', '/api/auth/client/me', { name: 'Ana', email: '"><svg/onload=x>@a.co' });
+  assert.equal(em.status, 400, 'correo con marcado rechazado');
 });

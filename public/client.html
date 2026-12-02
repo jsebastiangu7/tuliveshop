@@ -476,9 +476,13 @@ function switchStore(newSlug) {
   location.href = '/client.html?t=' + encodeURIComponent(s.slug);
 }
 // Tras cambiar el PIN, las tiendas que el servidor actualizó ya no piden cambiarlo otra vez
-function markPinChanged(ids) {
+function markPinChanged(ids, tokens) {
+  tokens = tokens || {};
   const stores = getStores();
-  stores.forEach(s => { if (ids.includes(s.user.id)) s.user.must_change_pin = false; });
+  stores.forEach(s => {
+    if (ids.includes(s.user.id)) s.user.must_change_pin = false;
+    if (tokens[s.user.id]) s.token = tokens[s.user.id];   // el PIN nuevo cierra las sesiones anteriores: se guardan los tokens nuevos
+  });
   localStorage.setItem('pk_stores', JSON.stringify(stores));
 }
 
@@ -788,7 +792,8 @@ async function changePin(e) {
   if (a !== b) { $('pinErr').textContent = 'Los PIN no coinciden'; return; }
   try {
     const r = await api('/api/auth/client/change-pin', { method: 'POST', body: { new_pin: a } });
-    markPinChanged(r.updated || []);
+    markPinChanged(r.updated || [], r.tokens);
+    if (r.token) { token = r.token; localStorage.setItem('pk_token', token); }
     $('pinModal').classList.remove('open');
     toast('✔ PIN actualizado');
     user.must_change_pin = false;

@@ -41,6 +41,9 @@ async function api(path, opts = {}) {
   }
   return data;
 }
+/** La referencia de la transacción es obligatoria (mínimo 4 letras o números, igual que el servidor). */
+const REF_HELP = 'Escribe la referencia de la transacción (mínimo 4 letras o números). Cópiala de la app del banco, no del comprobante.';
+const refOk = (v) => String(v || '').replace(/[^0-9a-z]/gi, '').length >= 4;
 /** Guarda un abono. Si la referencia ya existe en otro pedido, advierte y solo registra si el administrador confirma. */
 async function apiPayment(path, opts) {
   try { return await api(path, opts); }
@@ -926,7 +929,7 @@ async function loadManualPay() {
     '<div class="field"><label>Monto (COP)</label><input id="mpAmount" type="number" min="1"></div>' +
     `<div class="field"><label>Fecha</label><input id="mpDate" type="date" value="${today()}"></div>` +
     `<div class="field"><label>Medio</label><select id="mpMethod">${['Efectivo', 'Transferencia', 'Bre-b', 'Nequi', 'Daviplata', 'Tarjeta', 'Otro'].map(m => `<option>${m}</option>`).join('')}</select></div>` +
-    '<div class="field"><label>Referencia / nota</label><input id="mpRef"></div>' +
+    '<div class="field"><label>Referencia * (de la app del banco)</label><input id="mpRef" required placeholder="Obligatoria"></div>' +
     '<div class="field"><label>&nbsp;</label><button class="btn primary" id="mpSave" onclick="saveManualPay()">Guardar abono</button></div>' +
     '</div>' +
     '<h3 style="margin-top:16px">Últimos abonos registrados</h3>' +
@@ -954,6 +957,7 @@ async function saveManualPay() {
   if (!o) return toast('⚠ Selecciona la bolsita');
   if (amount <= 0) return toast('⚠ Indica un monto mayor a 0');
   if (!$('mpDate').value) return toast('⚠ Indica la fecha');
+  if (!refOk($('mpRef').value)) { $('mpRef').focus(); return toast('⚠ ' + REF_HELP); }
   if (amount > Number(o.balance) && !confirm('El monto (' + money(amount) + ') supera el saldo (' + money(o.balance) + '). ¿Registrarlo de todos modos?')) return;
   const btn = $('mpSave'); btn.disabled = true;
   try {
@@ -978,6 +982,7 @@ async function savePayEdit() {
   const id = $('peId').value, amount = Number($('peAmount').value) || 0;
   if (amount <= 0) return toast('⚠ Indica un monto mayor a 0');
   if (!$('peDate').value) return toast('⚠ Indica la fecha');
+  if (!refOk($('peRef').value)) { $('peRef').focus(); return toast('⚠ ' + REF_HELP); }
   const btn = $('peSave'); btn.disabled = true;
   try {
     const r = await apiPayment('/api/admin/payments/' + id, { method: 'PUT', body: { amount, payment_date: $('peDate').value, method: $('peMethod').value, reference: $('peRef').value.trim(), note: '' } });
@@ -1007,9 +1012,15 @@ async function resolveReport(id, decision) {
   if (RESOLVING) return;
   let reference = '';
   if (decision === 'approve') {
-    const v = prompt('Referencia de la transacción (del comprobante o de tu extracto bancario).\nSirve para detectar comprobantes repetidos. Puedes dejarla vacía.', '');
-    if (v === null) return;   // canceló: no se aprueba
-    reference = v.trim();
+    // Obligatoria: se pide hasta que sea válida o el administrador cancele (cancelar = no se aprueba)
+    let msg = 'Referencia de la transacción (OBLIGATORIA).\nCópiala de la app del banco, NO del comprobante: así se detectan comprobantes repetidos.';
+    for (;;) {
+      const v = prompt(msg, reference);
+      if (v === null) return;
+      reference = v.trim();
+      if (refOk(reference)) break;
+      msg = '⚠ La referencia debe tener al menos 4 letras o números.\n\nReferencia de la transacción (OBLIGATORIA), copiada de la app del banco:';
+    }
   }
   RESOLVING = true;
   try {
@@ -1334,7 +1345,7 @@ ${o.payments.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>
 <div class="fgrid" style="margin-top:10px">
   <div class="field"><label>Valor del abono</label><input id="pAmount" type="number" min="0"></div>
   <div class="field"><label>Medio</label><select id="pMethod">${['Bre-b', 'Transferencia', 'Nequi', 'Daviplata', 'Efectivo', 'Tarjeta', 'Otro'].map(m => `<option>${m}</option>`).join('')}</select></div>
-  <div class="field"><label>Referencia</label><input id="pRef"></div>
+  <div class="field"><label>Referencia * (de la app del banco)</label><input id="pRef" required placeholder="Obligatoria"></div>
   <div class="field"><label>Fecha</label><input id="omPayDate" type="date" value="${today()}"></div>
   <div class="field"><label>&nbsp;</label><button class="btn primary" onclick="addOrderPayment('${o.id}')">Registrar abono</button></div>
 </div>`;
@@ -1422,6 +1433,7 @@ async function delOrderItem(orderId, itemId) {
 async function addOrderPayment(orderId) {
   const amount = Number($('pAmount').value) || 0;
   if (amount <= 0) return toast('⚠ Indica un valor mayor a 0');
+  if (!refOk($('pRef').value)) { $('pRef').focus(); return toast('⚠ ' + REF_HELP); }
   try {
     await apiPayment('/api/admin/orders/' + orderId + '/payments', { method: 'POST', body: { amount, method: $('pMethod').value, reference: $('pRef').value.trim(), payment_date: $('omPayDate').value || null } });
     toast('✔ Abono registrado'); openOrder(orderId); loadOrders();
@@ -2685,6 +2697,8 @@ async function saveVenta() {
   const payAmount = Number($('vPayAmount').value) || 0;
   const wanted = $('vStatus').value;
   if (rows.some(r => !(parseInt(r.querySelector('.vq').value) >= 1))) return toast('⚠ Revisa las cantidades');
+  // Se valida ANTES de crear el pedido: si el abono fallara después, el pedido quedaría creado a medias
+  if (payAmount > 0 && !refOk($('vPayRef').value)) { $('vPayRef').focus(); return toast('⚠ ' + REF_HELP); }
   const btn = document.querySelector('#view-ventas .vfoot button.primary');
   if (btn) btn.disabled = true;
   ventaMsg('Guardando…');

@@ -5,7 +5,7 @@ import type { AuthRequest } from '../middleware/auth.js';
 import { productAvailable, kitAvailable, lockProducts, kitProductIds, getOrderTotals, money, ensureShipmentFor, draftRules, clientUnpaidQty } from '../services/inventory.js';
 import type { Queryable } from '../services/inventory.js';
 import { emitAdmins, emitUser } from '../realtime.js';
-import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody } from '../services/payments.js';
+import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody, referenceError } from '../services/payments.js';
 import { pushToPortfolio, pushToUsers } from '../services/push.js';
 
 const router = Router();
@@ -402,6 +402,11 @@ router.post('/reports/:id/resolve', authenticate, requireRole('admin', 'super_ad
   if (!['approve', 'reject'].includes(decision)) return res.status(400).json({ error: 'Decisión inválida' });
   const reference = String(req.body?.reference ?? '').trim().slice(0, 120);
   const allowDup = req.body?.allow_duplicate_reference === true;
+  // Aprobar exige la referencia de la transacción (copiada de la app del banco). Rechazar no.
+  if (decision === 'approve') {
+    const refErr = referenceError(reference);
+    if (refErr) return res.status(400).json({ error: refErr });
+  }
 
   const db = await pool.connect();
   let report: any, newStatus = '';
@@ -419,7 +424,7 @@ router.post('/reports/:id/resolve', authenticate, requireRole('admin', 'super_ad
 
     if (decision === 'approve') {
       await lockPortfolioPayments(db, report.portfolio_id);
-      if (reference && !allowDup) {
+      if (!allowDup) {
         const dup = await findDuplicateReference(db, report.portfolio_id, reference);
         if (dup) {
           await db.query('ROLLBACK');
@@ -432,7 +437,7 @@ router.post('/reports/:id/resolve', authenticate, requireRole('admin', 'super_ad
       await db.query(
         `INSERT INTO payments (portfolio_id, order_id, amount, method, reference, payment_date)
          VALUES ($1::uuid, $2::uuid, $3::numeric, 'Bre-b', $4, CURRENT_DATE)`,
-        [report.portfolio_id, report.order_id, String(report.amount), reference || `Reporte ${String(report.id).slice(0, 8)}`]);
+        [report.portfolio_id, report.order_id, String(report.amount), reference]);
       const totals = await getOrderTotals(report.order_id, db);
       newStatus = totals.balance <= 0 ? 'paid' : 'apartada';
       await db.query(

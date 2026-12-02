@@ -207,7 +207,7 @@ test('referencia repetida: advierte con el número de pedido y solo registra si 
   const payId = await one(`SELECT id FROM payments WHERE reference = 'NUEVA-1'`);
   assert.equal((await call(ADMIN, 'PUT', `/api/admin/payments/${payId}`, { reference: 'NUEVA-1', amount: 1000 })).status, 200, 'sin cambiar la referencia no advierte');
   assert.equal((await call(ADMIN, 'PUT', `/api/admin/payments/${payId}`, { reference: 'TRX998877', amount: 1000 })).body.code, 'DUP_REFERENCE');
-  assert.equal((await call(ADMIN_B, 'POST', `/api/admin/orders/${o.body.id}/payments`, { amount: 1000 })).status, 404, 'otra tienda no puede abonar');
+  assert.equal((await call(ADMIN_B, 'POST', `/api/admin/orders/${o.body.id}/payments`, { amount: 1000, reference: 'OTRA-TIENDA-1' })).status, 404, 'otra tienda no puede abonar');
 
   await call(C1, 'POST', `/api/orders/${o.body.id}/separar`, { amount: 14000 });
   const reportId = await one(`SELECT id FROM payment_reports WHERE order_id = $1 AND status = 'pending'`, [o.body.id]);
@@ -321,4 +321,53 @@ test('errores: sin detalles internos, cuerpo grande rechazado y texto del client
   assert.equal(await one(`SELECT city FROM users WHERE id = $1`, [C1_ID]), 'Caliscript');
   const em = await call(C1, 'PUT', '/api/auth/client/me', { name: 'Ana', email: '"><svg/onload=x>@a.co' });
   assert.equal(em.status, 400, 'correo con marcado rechazado');
+});
+
+test('la referencia es obligatoria; solo «PANDALA KAWAII» puede repetirse', async () => {
+  const o = await call(C1, 'POST', '/api/orders');
+  await call(C1, 'POST', `/api/orders/${o.body.id}/items`, { product_id: PROD, quantity: 1 });
+  const pay = (body) => call(ADMIN, 'POST', `/api/admin/orders/${o.body.id}/payments`, { amount: 1000, ...body });
+
+  for (const reference of [undefined, '', '   ', '12', 'a-b-c']) {
+    const r = await pay({ reference });
+    assert.equal(r.status, 400, `sin referencia válida (${JSON.stringify(reference)}) no se registra`);
+    assert.match(r.body.error, /obligatoria/);
+  }
+  assert.equal(Number(await one(`SELECT count(*) FROM payments WHERE order_id = $1`, [o.body.id])), 0);
+
+  // «PANDALA KAWAII» se repite sin advertencia, escrita de cualquier forma
+  for (const reference of ['PANDALA KAWAII', 'pandala kawaii', 'Pandala-Kawaii']) {
+    const r = await pay({ reference });
+    assert.equal(r.status, 200, `${reference}: ${r.body.error}`);
+  }
+  // Cualquier otra referencia sí advierte al repetirse
+  assert.equal((await pay({ reference: 'BANCO-777888' })).status, 200);
+  assert.equal((await pay({ reference: 'banco 777888' })).body.code, 'DUP_REFERENCE');
+
+  // Editar: no puede quedar sin referencia
+  const pid = await one(`SELECT id FROM payments WHERE order_id = $1 ORDER BY created_at LIMIT 1`, [o.body.id]);
+  assert.equal((await call(ADMIN, 'PUT', `/api/admin/payments/${pid}`, { amount: 1000, reference: '' })).status, 400);
+  // Edición de un abono antiguo sin referencia: exige ponerle una
+  await pool.query(`UPDATE payments SET reference = NULL WHERE id = $1`, [pid]);
+  assert.equal((await call(ADMIN, 'PUT', `/api/admin/payments/${pid}`, { amount: 900 })).status, 400);
+  assert.equal((await call(ADMIN, 'PUT', `/api/admin/payments/${pid}`, { amount: 900, reference: 'PANDALA KAWAII' })).status, 200);
+
+  // Aprobar un reporte exige referencia; rechazar no
+  await pool.query(`DELETE FROM payments WHERE order_id = $1`, [o.body.id]);
+  await call(C1, 'POST', `/api/orders/${o.body.id}/separar`, { amount: 20000 });
+  const rid = await one(`SELECT id FROM payment_reports WHERE order_id = $1 AND status = 'pending'`, [o.body.id]);
+  let r = await call(ADMIN, 'POST', `/api/orders/reports/${rid}/resolve`, { decision: 'approve' });
+  assert.equal(r.status, 400);
+  assert.equal(await one(`SELECT status FROM payment_reports WHERE id = $1`, [rid]), 'pending', 'sin referencia no se aprueba');
+  r = await call(ADMIN, 'POST', `/api/orders/reports/${rid}/resolve`, { decision: 'approve', reference: 'PANDALA KAWAII' });
+  assert.equal(r.status, 200, r.body.error);
+  assert.equal(await one(`SELECT reference FROM payments WHERE order_id = $1`, [o.body.id]), 'PANDALA KAWAII');
+
+  // (el cliente 2 cambió su PIN en otra prueba: su token anterior quedó revocado; se usa otro cliente)
+  const c2 = tok(await one(`SELECT id FROM users WHERE name = 'Masivo 2'`), 'client', PA);
+  const o2 = await call(c2, 'POST', '/api/orders');
+  await call(c2, 'POST', `/api/orders/${o2.body.id}/items`, { product_id: PROD, quantity: 1 });
+  await call(c2, 'POST', `/api/orders/${o2.body.id}/separar`, { amount: 20000 });
+  const rid2 = await one(`SELECT id FROM payment_reports WHERE order_id = $1 AND status = 'pending'`, [o2.body.id]);
+  assert.equal((await call(ADMIN, 'POST', `/api/orders/reports/${rid2}/resolve`, { decision: 'reject' })).status, 200, 'rechazar no pide referencia');
 });

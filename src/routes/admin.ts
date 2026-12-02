@@ -7,7 +7,7 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import type { AuthRequest } from '../middleware/auth.js';
 import { productAvailable, kitAvailable, lockProducts, kitProductIds, getOrderTotals, ensureShipmentFor, draftRules, cleanHoldHours, cleanMaxQty, RETAIL_MAX_QTY } from '../services/inventory.js';
 import { emitStore } from '../realtime.js';
-import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody, normRef } from '../services/payments.js';
+import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody, normRef, referenceError } from '../services/payments.js';
 import { decrypt } from '../utils/encryption.js';
 import { mediaConfigured, mediaBase, signMediaToken, cleanImageUrl } from '../utils/media.js';
 import { nextOrderNumber, withOrderNumber } from './orders.js';
@@ -834,14 +834,16 @@ router.post('/orders/:id/payments', async (req: AuthRequest, res: Response) => {
   const pf = pfOf(req);
   const amount = Number(req.body.amount) || 0;
   if (amount <= 0) return res.status(400).json({ error: 'Valor inválido' });
-  const reference = req.body.reference ? String(req.body.reference).trim().slice(0, 120) || null : null;
+  const reference = String(req.body.reference ?? '').trim().slice(0, 120);
+  const refErr = referenceError(reference);
+  if (refErr) return res.status(400).json({ error: refErr });
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
     const { rows: [order] } = await db.query(`SELECT * FROM orders WHERE id=$1 AND portfolio_id=$2 FOR UPDATE`, [req.params.id, pf]);
     if (!order) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Pedido no encontrado' }); }
     await lockPortfolioPayments(db, pf);
-    if (reference && req.body.allow_duplicate_reference !== true) {
+    if (req.body.allow_duplicate_reference !== true) {
       const dup = await findDuplicateReference(db, pf, reference);
       if (dup) { await db.query('ROLLBACK'); return res.status(409).json(duplicateReferenceBody(dup)); }
     }
@@ -894,6 +896,10 @@ router.put('/payments/:id', async (req: AuthRequest, res: Response) => {
     if (amount > maxAllowed + 0.5) return res.status(400).json({ error: `El monto supera el saldo de la bolsita (máximo ${Math.round(maxAllowed)})` });
 
     // Referencia nueva o cambiada: se advierte si ya está en otro abono de la tienda
+    // La referencia es obligatoria también al editar (un abono no puede quedar sin referencia)
+    const newRef = req.body.reference !== undefined ? String(req.body.reference).trim().slice(0, 120) : String(pay.reference ?? '');
+    const refErr = referenceError(newRef);
+    if (refErr) return res.status(400).json({ error: refErr });
     if (req.body.reference !== undefined && req.body.allow_duplicate_reference !== true
         && normRef(req.body.reference) !== normRef(pay.reference)) {
       const dup = await findDuplicateReference(pool, pf, req.body.reference, pay.id);
@@ -903,7 +909,7 @@ router.put('/payments/:id', async (req: AuthRequest, res: Response) => {
     await pool.query(
       `UPDATE payments SET amount=$2, method=COALESCE($3, method), reference=$4, note=$5, payment_date=COALESCE($6::date, payment_date) WHERE id=$1`,
       [pay.id, amount, req.body.method ? String(req.body.method) : null,
-       req.body.reference !== undefined ? (String(req.body.reference).trim() || null) : pay.reference,
+       newRef,
        req.body.note !== undefined ? (String(req.body.note).trim() || null) : pay.note, date]);
 
     const totals = await getOrderTotals(pay.order_id);

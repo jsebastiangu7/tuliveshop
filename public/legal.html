@@ -40,25 +40,14 @@ li{margin:.3em 0}a{color:var(--brand)}
 </div></header>
 <main>
   <div class="tabs" role="tablist">
-    <button type="button" id="t-terminos" onclick="show('terms')">Términos y condiciones</button>
-    <button type="button" id="t-privacidad" onclick="show('privacy')">Política de privacidad</button>
-    <button type="button" id="t-datos" onclick="show('data')">Datos personales</button>
-    <select id="lang" onchange="render()" aria-label="Idioma"><option value="es">Español</option><option value="en">English</option></select>
+    <button type="button" id="t-terminos" data-doc="terms">Términos y condiciones</button>
+    <button type="button" id="t-privacidad" data-doc="privacy">Política de privacidad</button>
+    <button type="button" id="t-datos" data-doc="data">Datos personales</button>
+    <select id="lang" aria-label="Idioma"><option value="es">Español</option><option value="en">English</option></select>
   </div>
   <article id="doc"></article>
 </main>
 <script src="/legal-docs.js?v=2"></script>
-<script>
-var MAP = { terminos: 'terms', privacidad: 'privacy', datos: 'data' }, cur = MAP[location.hash.slice(1)] || 'terms';
-function render() {
-  var lang = document.getElementById('lang').value;
-  document.getElementById('doc').innerHTML = (window.LEGAL_DOCS[cur] || window.LEGAL_DOCS.terms)[lang];
-  Object.keys(MAP).forEach(function (k) { document.getElementById('t-' + k).classList.toggle('on', MAP[k] === cur); });
-  document.documentElement.lang = lang === 'en' ? 'en' : 'es-419';
-}
-function show(k) { cur = k; var h = Object.keys(MAP).find(function (x) { return MAP[x] === k; }); history.replaceState(null, '', '#' + h); render(); window.scrollTo(0, 0); }
-window.addEventListener('hashchange', function () { cur = MAP[location.hash.slice(1)] || cur; render(); });
-render();
-</script>
+<script src="/legal.js?v=1"></script>
 </body>
 </html>

@@ -61,8 +61,10 @@ html:not([data-style="flat"]) body :is(.glass, .panel, .card, .modal, .modal-box
   border: 1px solid var(--g-edge) !important;
   box-shadow: inset 0 1px 0 var(--g-hi), inset 0 -1px 0 var(--g-lo), inset 1px 0 0 var(--g-lo), var(--g-shadow) !important;
 }
-html:not([data-style="flat"]) body :is(.modal, .modal-box) { --g-blur: 34px; --g-fill: 68%; border-radius: 28px; }
-html:not([data-style="flat"]) body :is(.modal-backdrop, .modal-overlay) { -webkit-backdrop-filter: blur(10px) saturate(1.3); backdrop-filter: blur(10px) saturate(1.3); }
+/* Ventanas: casi opacas para que se lean limpias (el cristal se nota en el borde y el reflejo, no en un fondo gris) */
+html:not([data-style="flat"]) body :is(.modal, .modal-box) { --g-blur: 34px; --g-fill: 96%; border-radius: 24px; }
+html:not([data-style="flat"]) body :is(.modal, .modal-box) :is(input, select, textarea) { background: var(--surface) !important; }
+html:not([data-style="flat"]) body :is(.modal-backdrop, .modal-overlay) { background: rgba(15, 23, 42, .45) !important; -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2); }
 html:not([data-style="flat"]) body header.glass { border-radius: 0 0 26px 26px; border-top: 0; }
 html:not([data-style="flat"]) body :is(table, td) { background: transparent; }
 html:not([data-style="flat"]) body th { background: color-mix(in srgb, var(--surface) 35%, transparent) !important; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }

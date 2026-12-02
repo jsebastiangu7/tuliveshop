@@ -144,7 +144,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 .consent input { margin-top: 3px; flex: none; }
 #dpBody a, .consent a { color: var(--brand); }
 </style>
-<link rel="stylesheet" href="/theme.css?v=2">
+<link rel="stylesheet" href="/theme.css?v=3">
 <script src="/theme.js?v=2"></script>
 </head>
 <body>
@@ -152,9 +152,9 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 <header class="glass hidden" id="hdr">
   <a href="/" class="brand">👑 Tu <span>Live Shop</span> · Super Admin</a>
   <div class="nav-right">
-    <button class="theme-toggle" onclick="toggleTheme()" title="Cambiar tema" id="themeBtn">🌙</button>
+    <button class="theme-toggle" data-click="toggleTheme" title="Cambiar tema" id="themeBtn">🌙</button>
     <span id="who" style="font-weight:600"></span>
-    <button class="btn btn-ghost" onclick="logout()">Salir</button>
+    <button class="btn btn-ghost" data-click="logout">Salir</button>
   </div>
 </header>
 
@@ -163,7 +163,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
     <div style="max-width:420px;margin:60px auto">
       <h1 style="text-align:center">👑 Acceso Super Admin</h1>
       <p class="subtitle" style="text-align:center">Solo para el administrador principal del sistema.</p>
-      <form class="panel glass" onsubmit="login(event)" style="display:grid;gap:12px">
+      <form class="panel glass" data-submit="login" style="display:grid;gap:12px">
         <div class="form-group"><label>Correo</label><input id="aEmail" type="email" required autocomplete="username"></div>
         <div class="form-group"><label>Contraseña</label><input id="aPass" type="password" required autocomplete="current-password"></div>
         <button class="btn btn-primary" type="submit" style="width:100%;justify-content:center">Ingresar</button>
@@ -175,7 +175,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
   <section id="view-main" class="view">
     <div class="toolbar">
       <div><h1>🏪 Tiendas</h1><p class="subtitle" style="margin-bottom:0">Crea tiendas y a su administrador. Los clientes podrán darse de alta en cada tienda creada.</p></div>
-      <button class="btn btn-primary" onclick="openPortfolio()">+ Nueva tienda</button>
+      <button class="btn btn-primary" data-click="openPortfolio">+ Nueva tienda</button>
     </div>
     <div class="panel glass" style="margin-top:20px"><div id="pfTable"></div></div>
   </section>
@@ -187,9 +187,9 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
     <h3 id="pfTitle">Nueva tienda</h3>
     <input type="hidden" id="pfId">
     <div class="sec">Datos de la tienda</div>
-    <div class="form-group"><label>Nombre de la tienda *</label><input id="pfName" maxlength="80" placeholder="Ej: Pandala Kawaii" oninput="suggestSlug()"></div>
+    <div class="form-group"><label>Nombre de la tienda *</label><input id="pfName" maxlength="80" placeholder="Ej: Pandala Kawaii" data-input="suggestSlug"></div>
     <div class="form-row">
-      <div class="form-group"><label>Enlace público *</label><input id="pfSlug" maxlength="30" placeholder="ej: pandala-kawaii" oninput="this.dataset.touched=1"></div>
+      <div class="form-group"><label>Enlace público *</label><input id="pfSlug" maxlength="30" placeholder="ej: pandala-kawaii" data-input="touchSlug"></div>
       <div class="form-group"><label>Iniciales de numeración</label><input id="pfPrefix" maxlength="6" placeholder="BOL" style="text-transform:uppercase"></div>
     </div>
     <div class="form-row">
@@ -206,15 +206,15 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
       </div>
       <div class="form-group"><label>Contraseña inicial * (mínimo 8 caracteres)</label><input id="paPass" type="password" autocomplete="new-password"></div>
       <div class="form-group"><label>Documento de identidad del administrador * (PDF, JPG o PNG · máx. 5 MB)</label>
-        <div class="filebox"><button type="button" class="btn btn-ghost btn-sm" onclick="$('paDoc').click()">📎 Subir documento</button><span class="fname" id="paDocName">Ningún archivo seleccionado</span></div>
-        <input id="paDoc" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="hidden" onchange="pickDoc(this,'paDocName')">
+        <div class="filebox"><button type="button" class="btn btn-ghost btn-sm" data-click="clickInput" data-a1="paDoc">📎 Subir documento</button><span class="fname" id="paDocName">Ningún archivo seleccionado</span></div>
+        <input id="paDoc" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="hidden" data-change="pickDoc" data-a1="paDocName">
       </div>
-      <label class="consent"><input type="checkbox" id="paConsent"> <span>El titular fue informado y autorizó el tratamiento de su documento de identidad para verificar su identidad como administrador. <a href="#" onclick="showDataPolicy();return false">Ver política de tratamiento de datos</a></span></label>
+      <label class="consent"><input type="checkbox" id="paConsent"> <span>El titular fue informado y autorizó el tratamiento de su documento de identidad para verificar su identidad como administrador. <a href="#" data-click="showDataPolicy">Ver política de tratamiento de datos</a></span></label>
     </div>
     <div class="err" id="pfErr"></div>
     <div class="modal-actions">
-      <button class="btn btn-ghost" onclick="closeModal('pfModal')">Cancelar</button>
-      <button class="btn btn-primary" id="pfSave" onclick="savePortfolio()">Guardar tienda</button>
+      <button class="btn btn-ghost" data-click="closeModal" data-a1="pfModal">Cancelar</button>
+      <button class="btn btn-primary" id="pfSave" data-click="savePortfolio">Guardar tienda</button>
     </div>
   </div>
 </div>
@@ -231,20 +231,20 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
     </div>
     <div class="form-group"><label>Contraseña inicial (mínimo 8)</label><input id="adPass" type="password" autocomplete="new-password"></div>
     <div class="form-group"><label>Documento de identidad (PDF, JPG o PNG · máx. 5 MB)</label>
-      <div class="filebox"><button type="button" class="btn btn-ghost btn-sm" onclick="$('adDoc').click()">📎 Subir documento</button><span class="fname" id="adDocName">Ningún archivo seleccionado</span></div>
-      <input id="adDoc" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="hidden" onchange="pickDoc(this,'adDocName')">
+      <div class="filebox"><button type="button" class="btn btn-ghost btn-sm" data-click="clickInput" data-a1="adDoc">📎 Subir documento</button><span class="fname" id="adDocName">Ningún archivo seleccionado</span></div>
+      <input id="adDoc" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="hidden" data-change="pickDoc" data-a1="adDocName">
     </div>
-    <label class="consent"><input type="checkbox" id="adConsent"> <span>El titular fue informado y autorizó el tratamiento de su documento de identidad para verificar su identidad como administrador. <a href="#" onclick="showDataPolicy();return false">Ver política de tratamiento de datos</a></span></label>
+    <label class="consent"><input type="checkbox" id="adConsent"> <span>El titular fue informado y autorizó el tratamiento de su documento de identidad para verificar su identidad como administrador. <a href="#" data-click="showDataPolicy">Ver política de tratamiento de datos</a></span></label>
     <div class="modal-actions">
-      <button class="btn btn-ghost" onclick="closeModal('adModal')">Cerrar</button>
-      <button class="btn btn-primary" onclick="createAdmin()">Crear administrador</button>
+      <button class="btn btn-ghost" data-click="closeModal" data-a1="adModal">Cerrar</button>
+      <button class="btn btn-primary" data-click="createAdmin">Crear administrador</button>
     </div>
   </div>
 </div>
 <div class="modal-overlay" id="dpModal">
   <div class="modal-box wide">
     <div id="dpBody" style="max-height:70vh;overflow:auto"></div>
-    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('dpModal')">Cerrar</button></div>
+    <div class="modal-actions"><button class="btn btn-ghost" data-click="closeModal" data-a1="dpModal">Cerrar</button></div>
   </div>
 </div>
 <div class="modal-overlay" id="delModal">
@@ -253,14 +253,15 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
     <p style="margin:8px 0">Vas a eliminar <b id="delName"></b> y <b>toda su información</b>: administradores y su documento de identidad, clientes, productos y fotos, pedidos, pagos, envíos y configuración.</p>
     <p id="delCounts" style="color:var(--text-muted);font-size:.9rem"></p>
     <p style="margin:10px 0 6px"><b>Esta acción no se puede deshacer.</b> Para confirmar escribe exactamente <code>Borrar tienda</code>:</p>
-    <input id="delText" autocomplete="off" placeholder="Borrar tienda" oninput="$('delBtn').disabled = this.value !== 'Borrar tienda'" style="width:100%">
-    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('delModal')">Cancelar</button><button class="btn btn-danger" id="delBtn" disabled onclick="confirmDeletePortfolio()">Eliminar definitivamente</button></div>
+    <input id="delText" autocomplete="off" placeholder="Borrar tienda" data-input="delTextCheck" style="width:100%">
+    <div class="modal-actions"><button class="btn btn-ghost" data-click="closeModal" data-a1="delModal">Cancelar</button><button class="btn btn-danger" id="delBtn" disabled data-click="confirmDeletePortfolio">Eliminar definitivamente</button></div>
   </div>
 </div>
 <input id="docReplace" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="hidden">
 
 <div id="toast" class="toast"></div>
 <script src="/legal-docs.js?v=2"></script>
-<script src="/super.js?v=4"></script>
+<script src="/actions.js?v=2"></script>
+<script src="/super.js?v=5"></script>
 </body>
 </html>

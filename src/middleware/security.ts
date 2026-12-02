@@ -1,11 +1,11 @@
 import type { Request, Response, NextFunction } from 'express';
 
 /**
- * Páginas ya convertidas: todo su JavaScript vive en archivos .js (sin onclick="..." ni <script> en línea).
- * En ellas el navegador PROHÍBE el código en línea: si algún día se colara HTML malicioso, no se ejecutaría.
- * Al convertir otra página, agrégala aquí (con y sin .html: express.static sirve ambas).
+ * Política estricta POR DEFECTO: el navegador PROHÍBE el código en línea (<script> sin src y onclick="...").
+ * Si algún día se colara HTML malicioso, no se ejecutaría. El JavaScript de cada página vive en archivos .js
+ * y los botones usan data-click="..." (ver public/actions.js).
+ * Sin excepciones: ninguna página puede volver a usar código en línea (lo vigila test/integration.test.mjs).
  */
-const STRICT_PAGES = new Set(['/client.html', '/client']);
 
 export function securityHeaders(req: Request, res: Response, next: NextFunction) {
   // Prevenir MIME sniffing
@@ -16,12 +16,8 @@ export function securityHeaders(req: Request, res: Response, next: NextFunction)
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   // Permissions policy (limitar APIs del navegador)
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-  // Content Security Policy (solo recursos de confianza).
-  // Las páginas aún no convertidas necesitan 'unsafe-inline' (usan onclick="..."); mientras tanto, todo texto
-  // de usuarios se escapa (esc) y se limpia en el servidor.
-  const scripts = STRICT_PAGES.has(req.path)
-    ? "script-src 'self' https://cdnjs.cloudflare.com; script-src-attr 'none'; "
-    : "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; ";
+  // Content Security Policy (solo recursos de confianza; JavaScript solo desde archivos, nunca en línea)
+  const scripts = "script-src 'self' https://cdnjs.cloudflare.com; script-src-attr 'none'; ";
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; " +

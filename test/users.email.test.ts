@@ -87,3 +87,17 @@ describe('npm run seed contra el índice parcial de producción', () => {
     assert.equal(s.n, 3);
   });
 });
+
+describe('db/schema.sql al arrancar', () => {
+  it('no se ejecuta sobre una base existente (producción): no recrea índices ni falla', async () => {
+    const { ensureSchema } = await import('../src/schema.js');
+    await pool.query('DROP INDEX base_orders_portfolio_idx');   // simula una base que no tiene los índices "base_*"
+    const before = (await pool.query(`SELECT COUNT(*)::int AS n FROM pg_indexes WHERE schemaname='public'`)).rows[0].n;
+    await ensureSchema();
+    await ensureSchema();   // idempotente
+    const { rows } = await pool.query(`SELECT indexname FROM pg_indexes WHERE indexname='base_orders_portfolio_idx'`);
+    assert.equal(rows.length, 0, 'db/schema.sql no debe aplicarse si ya existe la tabla users');
+    const after = (await pool.query(`SELECT COUNT(*)::int AS n FROM pg_indexes WHERE schemaname='public'`)).rows[0].n;
+    assert.equal(after, before);
+  });
+});

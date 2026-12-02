@@ -5,8 +5,9 @@ import { randomBytes, createHash } from 'node:crypto';
 import { pool } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import type { AuthRequest } from '../middleware/auth.js';
-import { productAvailable, kitAvailable, lockProducts, kitProductIds, getOrderTotals, ensureShipmentFor } from '../services/inventory.js';
-import { emitAll } from '../realtime.js';
+import { productAvailable, kitAvailable, lockProducts, kitProductIds, getOrderTotals, ensureShipmentFor, draftRules, cleanHoldHours, cleanMaxQty, RETAIL_MAX_QTY } from '../services/inventory.js';
+import { emitStore } from '../realtime.js';
+import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody, normRef } from '../services/payments.js';
 import { decrypt } from '../utils/encryption.js';
 import { mediaConfigured, mediaBase, signMediaToken, cleanImageUrl } from '../utils/media.js';
 import { nextOrderNumber } from './orders.js';
@@ -829,27 +830,41 @@ router.delete('/orders/:id/items/:itemId', async (req: AuthRequest, res: Respons
 });
 
 /* ─────────────── Abonos (CON AUTO-CAMBIO A PAGADA) ─────────────── */
+// Abono manual. Si la referencia de la transacción ya está en otro abono de la tienda responde 409 (DUP_REFERENCE)
+// con el número de pedido; el panel advierte y solo registra si el administrador confirma (allow_duplicate_reference).
 router.post('/orders/:id/payments', async (req: AuthRequest, res: Response) => {
+  const pf = pfOf(req);
+  const amount = Number(req.body.amount) || 0;
+  if (amount <= 0) return res.status(400).json({ error: 'Valor inválido' });
+  const reference = req.body.reference ? String(req.body.reference).trim().slice(0, 120) || null : null;
+  const db = await pool.connect();
   try {
-    const pf = pfOf(req);
-    const amount = Number(req.body.amount) || 0;
-    if (amount <= 0) return res.status(400).json({ error: 'Valor inválido' });
-    const { rows: [order] } = await pool.query(`SELECT * FROM orders WHERE id=$1 AND portfolio_id=$2`, [req.params.id, pf]);
-    if (!order) return res.status(404).json({ error: 'Pedido no encontrado' });
-    await pool.query(`INSERT INTO payments (portfolio_id, order_id, amount, method, reference, note, payment_date) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [pf, order.id, amount, req.body.method || 'Transferencia', req.body.reference || null, req.body.note || null, req.body.payment_date || new Date().toISOString().slice(0, 10)]);
-    const totals = await getOrderTotals(order.id);
+    await db.query('BEGIN');
+    const { rows: [order] } = await db.query(`SELECT * FROM orders WHERE id=$1 AND portfolio_id=$2 FOR UPDATE`, [req.params.id, pf]);
+    if (!order) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Pedido no encontrado' }); }
+    await lockPortfolioPayments(db, pf);
+    if (reference && req.body.allow_duplicate_reference !== true) {
+      const dup = await findDuplicateReference(db, pf, reference);
+      if (dup) { await db.query('ROLLBACK'); return res.status(409).json(duplicateReferenceBody(dup)); }
+    }
+    await db.query(`INSERT INTO payments (portfolio_id, order_id, amount, method, reference, note, payment_date) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [pf, order.id, amount, req.body.method || 'Transferencia', reference, req.body.note || null, req.body.payment_date || new Date().toISOString().slice(0, 10)]);
+    const totals = await getOrderTotals(order.id, db);
     let newStatus = order.status;
     if (totals.balance <= 0 && ['draft', 'pending_confirm', 'apartada'].includes(order.status)) {
       newStatus = 'paid';
-      await pool.query(`UPDATE orders SET status='paid', expires_at=NULL, updated_at=NOW() WHERE id=$1`, [order.id]);
-      await ensureShipmentFor(order.id, pf);
+      await db.query(`UPDATE orders SET status='paid', expires_at=NULL, updated_at=NOW() WHERE id=$1`, [order.id]);
+      await ensureShipmentFor(order.id, pf, db);
     }
+    await db.query('COMMIT');
     res.json({ new_status: newStatus, total: totals.total, paid: totals.paid, balance: totals.balance });
-  } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
+  } catch (e: any) {
+    try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    console.error('ERROR abono manual:', e);
+    res.status(500).json({ error: 'Error del servidor al registrar el abono' });
+  } finally { db.release(); }
 });
 
-/** Últimos abonos registrados de la tienda (para la vista Abonos) */
 router.get('/payments', async (req: AuthRequest, res: Response) => {
   try {
     const pf = pfOf(req);
@@ -879,6 +894,13 @@ router.put('/payments/:id', async (req: AuthRequest, res: Response) => {
     const before = await getOrderTotals(pay.order_id);
     const maxAllowed = before.total - (before.paid - Number(pay.amount));
     if (amount > maxAllowed + 0.5) return res.status(400).json({ error: `El monto supera el saldo de la bolsita (máximo ${Math.round(maxAllowed)})` });
+
+    // Referencia nueva o cambiada: se advierte si ya está en otro abono de la tienda
+    if (req.body.reference !== undefined && req.body.allow_duplicate_reference !== true
+        && normRef(req.body.reference) !== normRef(pay.reference)) {
+      const dup = await findDuplicateReference(pool, pf, req.body.reference, pay.id);
+      if (dup) return res.status(409).json(duplicateReferenceBody(dup));
+    }
 
     await pool.query(
       `UPDATE payments SET amount=$2, method=COALESCE($3, method), reference=$4, note=$5, payment_date=COALESCE($6::date, payment_date) WHERE id=$1`,
@@ -958,7 +980,7 @@ router.put('/logistics/:id', async (req: AuthRequest, res: Response) => {
       [s.id, pf, payMode, amount, carrier, carrierOther || null, dimensions || null, city || null, address || null, addressKind, status]);
     if (action === 'send') {
       await pool.query(`UPDATE orders SET status='shipped', updated_at=NOW() WHERE id=$1 AND status IN ('paid','apartada','pending_confirm','draft')`, [s.order_id]);
-      emitAll('stock-updated', {});
+      emitStore(pf, 'stock-updated');
     }
     res.json(up);
   } catch (e: any) { res.status(500).json({ error: 'Error del servidor: ' + e.message }); }
@@ -1227,11 +1249,13 @@ router.get('/settings', async (req: AuthRequest, res: Response) => {
     const { rows: sets } = await pool.query(`SELECT key, value FROM settings WHERE portfolio_id=$1`, [pf]);
     const map: Record<string, string> = {};
     sets.forEach(s => { map[s.key] = s.value; });
+    const rules = await draftRules(pf);
     res.json({
       bre_b_key: p.bre_b_key, wallet: effectiveWallet(map.wallet, p.bre_b_key),
       whatsapp_number: p.whatsapp_number, whatsapp_template: p.whatsapp_template,
       order_prefix: p.order_prefix, order_digits: p.order_digits, order_start: p.order_start,
       min_payment_amount: Number(map.min_payment_amount || 10000),
+      draft_hold_hours: rules.holdHours, max_qty_per_client: rules.maxQtyPerClient, wholesale_enabled: rules.wholesale,
       bags_label: map.bags_label || '',
       bags_icon: bagsIcon(map.bags_icon),
       shipping_template: map.shipping_template || '',
@@ -1247,6 +1271,16 @@ router.put('/settings', async (req: AuthRequest, res: Response) => {
   try {
     const pf = pfOf(req);
     const b = req.body;
+    // «Vender al por mayor» y máximo de unidades por cliente: se validan ANTES de guardar cualquier cosa
+    if (b.wholesale_enabled !== undefined && typeof b.wholesale_enabled !== 'boolean') return res.status(400).json({ error: 'Valor inválido para «Vender al por mayor».' });
+    if (b.max_qty_per_client !== undefined) {
+      const n = Number(b.max_qty_per_client);
+      const wholesale = b.wholesale_enabled !== undefined ? b.wholesale_enabled : (await draftRules(pf)).wholesale;
+      if (!Number.isInteger(n) || n < 0) return res.status(400).json({ error: 'El máximo de unidades debe ser un número entero.' });
+      if (!wholesale && (n < 1 || n > RETAIL_MAX_QTY)) {
+        return res.status(400).json({ error: `Sin «Vender al por mayor», el máximo por producto y cliente es de 1 a ${RETAIL_MAX_QTY} unidades. Actívalo para permitir más.` });
+      }
+    }
     await pool.query(`UPDATE portfolios SET bre_b_key = COALESCE(NULLIF($2, ''), bre_b_key), whatsapp_number = COALESCE(NULLIF($3, ''), whatsapp_number), whatsapp_template = COALESCE($4, whatsapp_template), order_prefix = COALESCE(NULLIF($5, ''), order_prefix), order_digits = COALESCE($6, order_digits), order_start = COALESCE($7, order_start) WHERE id = $1`,
       [pf, b.bre_b_key !== undefined ? String(b.bre_b_key).trim() : '', b.whatsapp_number !== undefined ? String(b.whatsapp_number).trim() : '', b.whatsapp_template !== undefined ? String(b.whatsapp_template) : null, b.order_prefix !== undefined ? String(b.order_prefix).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) : '', b.order_digits !== undefined ? Math.min(8, Math.max(3, Number(b.order_digits) || 5)) : null, b.order_start !== undefined ? Math.max(1, Number(b.order_start) || 1) : null]);
     const upsert = async (key: string, value: string) => pool.query(`INSERT INTO settings (portfolio_id, key, value) VALUES ($1,$2,$3) ON CONFLICT (portfolio_id, key) DO UPDATE SET value = EXCLUDED.value`, [pf, key, value]);
@@ -1257,6 +1291,9 @@ router.put('/settings', async (req: AuthRequest, res: Response) => {
       await upsert('wallet', JSON.stringify({ country: w.wallet.country, provider: w.wallet.provider }));
     }
     if (b.min_payment_amount !== undefined) await upsert('min_payment_amount', String(Number(b.min_payment_amount) || 0));
+    if (b.draft_hold_hours !== undefined) await upsert('draft_hold_hours', String(cleanHoldHours(b.draft_hold_hours)));
+    if (b.wholesale_enabled !== undefined) await upsert('wholesale_enabled', b.wholesale_enabled ? 'true' : 'false');
+    if (b.max_qty_per_client !== undefined) await upsert('max_qty_per_client', String(cleanMaxQty(b.max_qty_per_client)));
     if (b.bags_label !== undefined) await upsert('bags_label', String(b.bags_label).trim().slice(0, 30));
     if (b.bags_icon !== undefined) await upsert('bags_icon', BAGS_ICONS.includes(String(b.bags_icon)) ? String(b.bags_icon) : '🛍️');
     if (b.shipping_template !== undefined) await upsert('shipping_template', String(b.shipping_template).slice(0, 500));

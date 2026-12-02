@@ -1,11 +1,8 @@
-import { readFile } from 'node:fs/promises';
 import { pool } from '../../src/db.js';
 import { ensureSchema } from '../../src/schema.js';
 import { TEST_DB_NAME } from './env.js';
 
-const BASELINE = new URL('../fixtures/baseline.sql', import.meta.url);
-
-/** Borra y recrea el esquema: baseline.sql + ensureSchema() (lo mismo que hace el servidor al arrancar). */
+/** Borra y recrea el esquema con ensureSchema(): db/schema.sql (base vacía) + cambios incrementales, igual que al arrancar. */
 export async function resetDatabase() {
   // Segunda barrera: se verifica contra la base a la que REALMENTE se conectó el pool
   const { rows: [r] } = await pool.query<{ db: string }>('SELECT current_database() AS db');
@@ -14,7 +11,6 @@ export async function resetDatabase() {
   }
   await pool.query('DROP SCHEMA IF EXISTS public CASCADE');
   await pool.query('CREATE SCHEMA public');
-  await pool.query(await readFile(BASELINE, 'utf8'));
   await ensureSchema();
 }
 

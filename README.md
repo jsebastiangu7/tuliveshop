@@ -36,21 +36,33 @@ Se leen de `.env` (ver `.env.example`). **Nunca subas `.env` a Git.**
 
 ## Base de datos
 
-`src/schema.ts` (`ensureSchema`, se ejecuta al arrancar) solo aplica cambios sobre tablas existentes.
-Las tablas base (`portfolios`, `users`, `products`, `order_items`) están en
-[`test/fixtures/baseline.sql`](test/fixtures/baseline.sql). Para una base nueva:
+La base de producción está en **Neon**.
 
-```bash
-psql "$DATABASE_URL" -f test/fixtures/baseline.sql
-```
+- **`db/schema.sql`:** tablas base (`portfolios`, `users`, `products`, `orders`, `payments`…). Se aplica **solo en una base
+  vacía**: al arrancar, `src/schema.ts` lo ejecuta si no existe la tabla `users`. En producción no se ejecuta,
+  así que no toca nada. Los índices de `users` tienen los mismos nombres y definiciones que producción.
+- **`src/schema.ts` (`ensureSchema`):** cambios incrementales e idempotentes. Corre en cada arranque.
+- **`db/schema.prod.sql`:** esquema **real** de producción (solo estructura, sin datos). Para generarlo hace falta `pg_dump`.
+  Usa la cadena de conexión de Neon (Connection Details):
 
-Luego arranca el servidor (crea el resto) y ejecuta `npm run seed` (ver variables `SEED_*` en `src/seed.ts`).
+  ```bash
+  DATABASE_URL="postgresql://...neon.tech/..." npm run db:dump-schema
+  ```
+
+**Modelo de correo:** único solo entre administradores (`users_email_admin_unique`); un cliente tiene una fila
+por tienda con el mismo correo.
+
+Para una instalación nueva: arranca el servidor una vez (crea todo) y luego ejecuta `npm run seed` (variables `SEED_*` en `src/seed.ts`).
 
 ## Tests
 
-Tests de integración con `node:test` + `tsx` contra un PostgreSQL real y un servidor SMTP local (`smtp-server`).
-Cubren `src/routes/auth.ts`: login de admin y cliente, validación Zod (`src/middleware/validate.ts`,
-`src/validations/auth.ts`) y recuperación de acceso por correo.
+Tests de integración con `node:test` + `tsx` contra un PostgreSQL real y un servidor SMTP local (`smtp-server`). Cubren:
+
+- **Autenticación (`test/auth.*.test.ts`):** login de admin y cliente, validación Zod y recuperación de acceso por correo.
+- **Correo (`test/users.email.test.ts`):** modelo de correo de `users` y `npm run seed`.
+- **Servidor completo (`test/integration.test.mjs`):** arranca el servidor real y cubre el esquema base frente a las consultas
+  del panel, los abonos (doble aprobación y referencias repetidas), el vencimiento de bolsitas, el límite por cliente
+  y el aislamiento del tiempo real (socket.io).
 
 **Los tests BORRAN y recrean el esquema `public`** de la base indicada. Por eso exigen `TEST_DATABASE_URL`
 y abortan si el nombre de la base no contiene `test`. Ignoran `DATABASE_URL`, `SMTP_*` y demás valores de `.env`.

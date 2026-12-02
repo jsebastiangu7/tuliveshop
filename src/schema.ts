@@ -1,7 +1,26 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { pool } from './db.js';
+
+/**
+ * Tablas base (db/schema.sql), SOLO en una base vacía (sin tabla `users`). En una base existente
+ * (producción) no se ejecuta: sus índices tienen otros nombres y se crearían duplicados.
+ * Si falla, se avisa y se sigue con los cambios incrementales.
+ */
+async function ensureBaseTables() {
+  try {
+    const { rows: [r] } = await pool.query(`SELECT to_regclass('users') IS NOT NULL AS ok`);
+    if (r?.ok) return;
+    const sql = await readFile(path.join(process.cwd(), 'db', 'schema.sql'), 'utf8');
+    await pool.query(sql);
+  } catch (e: any) {
+    console.error('⚠ Esquema base (db/schema.sql) no se pudo aplicar:', e.message);
+  }
+}
 
 /** Cambios de esquema idempotentes: se ejecutan al arrancar y no tocan datos existentes. */
 export async function ensureSchema() {
+  await ensureBaseTables();
   // Documento de identidad del administrador de cada tienda (se guarda en la base: el disco de Render es efímero)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS admin_documents (
@@ -125,4 +144,8 @@ export async function ensureSchema() {
       UPDATE products SET live_code = gen_live_code(r.portfolio_id) WHERE id = r.id;
     END LOOP; END $b$`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS products_live_code_uq ON products (portfolio_id, live_code)`);
+  // Vencimiento global de bolsitas en borrador (barrido cada minuto en index.ts)
+  await pool.query(`CREATE INDEX IF NOT EXISTS orders_draft_expiry_idx ON orders (expires_at) WHERE status = 'draft'`);
+  // Búsqueda de referencias de transacción repetidas (mismo criterio que normRef en services/payments.ts)
+  await pool.query(`CREATE INDEX IF NOT EXISTS payments_reference_idx ON payments (portfolio_id, (regexp_replace(lower(coalesce(reference, '')), '[^0-9a-z]', '', 'g')))`);
 }

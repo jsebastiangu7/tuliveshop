@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import type { AuthRequest } from '../middleware/auth.js';
-import { productAvailable, kitAvailable, lockProducts, kitProductIds, getOrderTotals, money, ensureShipmentFor } from '../services/inventory.js';
-import { emitPortfolio } from '../realtime.js';
+import { productAvailable, kitAvailable, lockProducts, kitProductIds, getOrderTotals, money, ensureShipmentFor, draftRules, clientUnpaidQty } from '../services/inventory.js';
+import { emitAdmins, emitUser } from '../realtime.js';
+import { lockPortfolioPayments, findDuplicateReference, duplicateReferenceBody } from '../services/payments.js';
 import { pushToPortfolio, pushToUsers } from '../services/push.js';
 
 const router = Router();
@@ -63,10 +64,11 @@ router.post('/', authenticate, requireRole('client'), async (req: AuthRequest, r
     if (current) return res.json(current);
 
     const order_number = await nextOrderNumber(req.user!.portfolio_id!);
+    const { holdHours } = await draftRules(req.user!.portfolio_id!);
     const { rows: [order] } = await pool.query(
       `INSERT INTO orders (portfolio_id, client_id, order_number, status, expires_at)
-       VALUES ($1, $2, $3, 'draft', NOW() + INTERVAL '12 hours') RETURNING *`,
-      [req.user!.portfolio_id, req.user!.id, order_number]);
+       VALUES ($1, $2, $3, 'draft', NOW() + ($4 || ' hours')::interval) RETURNING *`,
+      [req.user!.portfolio_id, req.user!.id, order_number, String(holdHours)]);
     res.json(order);
   } catch (e) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
@@ -92,6 +94,13 @@ router.post('/:id/items', authenticate, requireRole('client'), async (req: AuthR
       await db.query('ROLLBACK');
       return res.status(400).json({ error: 'Esta bolsita ya no puede modificarse' });
     }
+    // Borrador vencido que el barrido aún no marcó: se vence ya (su stock ya no estaba apartado y no puede "revivir"
+    // sin volver a validar). El texto "ya no puede modificarse" hace que la app cree una bolsita nueva y reintente.
+    if (order.status === 'draft' && order.expires_at && new Date(order.expires_at).getTime() < Date.now()) {
+      await db.query(`UPDATE orders SET status = 'expired', updated_at = NOW() WHERE id = $1`, [order.id]);
+      await db.query('COMMIT');
+      return res.status(400).json({ error: 'Esta bolsita venció por inactividad y ya no puede modificarse' });
+    }
 
     // 1) El producto/kit debe ser de la MISMA tienda que la bolsita (evita comprar de otra tienda por id)
     const own = product_id
@@ -105,6 +114,18 @@ router.post('/:id/items', authenticate, requireRole('client'), async (req: AuthR
     // 2) Bloquear los productos implicados (el producto, o todos los componentes del kit)
     const ids = product_id ? [product_id] : await kitProductIds(kit_id, db);
     await lockProducts(db, ids);
+
+    // 2b) Límite por cliente: evita que una sola cuenta aparte todo el inventario sin pagar
+    const rules = await draftRules(order.portfolio_id, db);
+    if (rules.maxQtyPerClient > 0) {
+      const held = await clientUnpaidQty(req.user!.id, product_id || null, product_id ? null : kit_id, db);
+      if (held + qty > rules.maxQtyPerClient) {
+        await db.query('ROLLBACK');
+        const left = Math.max(0, rules.maxQtyPerClient - held);
+        return res.status(409).json({ error: `Puedes apartar máximo ${rules.maxQtyPerClient} unidades de este producto sin pagar` +
+          (left ? ` (te quedan ${left}).` : '. Abona lo que tienes en tu bolsita para apartar más.') });
+      }
+    }
 
     // 3) Con el candado puesto, recién ahora se mide el stock disponible
     let price = 0;
@@ -132,7 +153,7 @@ router.post('/:id/items', authenticate, requireRole('client'), async (req: AuthR
       `INSERT INTO order_items (order_id, product_id, kit_id, quantity, price, confirmed) VALUES ($1,$2,$3,$4,$5,$6)`,
       [order.id, product_id || null, kit_id || null, qty, price, order.status === 'draft']);
     if (order.status === 'draft')
-      await db.query(`UPDATE orders SET expires_at = NOW() + INTERVAL '12 hours', updated_at = NOW() WHERE id = $1`, [order.id]);
+      await db.query(`UPDATE orders SET expires_at = NOW() + ($2 || ' hours')::interval, updated_at = NOW() WHERE id = $1`, [order.id, String(rules.holdHours)]);
 
     await db.query('COMMIT');
     res.json({ ok: true, ...(await getOrderTotals(order.id)) });
@@ -268,7 +289,7 @@ router.post('/:id/separar', authenticate, requireRole('client'), async (req: Aut
       `UPDATE orders SET status = 'pending_confirm', expires_at = NOW() + INTERVAL '48 hours', updated_at = NOW() WHERE id = $1`,
       [order.id]);
 
-    emitPortfolio(order.portfolio_id, 'payment-reported', {
+    emitAdmins(order.portfolio_id, 'payment-reported', {
       portfolioId: order.portfolio_id,
       orderNumber: order.order_number,
       amount,
@@ -345,60 +366,93 @@ router.get('/reports/pending', authenticate, requireRole('admin', 'super_admin')
   } catch (e) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
 });
 
+// Aprobar / rechazar un abono reportado.
+// Todo ocurre en UNA transacción con el reporte bloqueado: un doble clic (o el panel abierto en dos equipos)
+// ya no puede aprobar el mismo abono dos veces; el segundo intento lo encuentra resuelto.
+// Al aprobar, la referencia de la transacción (opcional) se compara con los abonos ya registrados en la tienda.
 router.post('/reports/:id/resolve', authenticate, requireRole('admin', 'super_admin'), async (req: AuthRequest, res) => {
   const { decision } = req.body || {}; // 'approve' | 'reject'
   if (!['approve', 'reject'].includes(decision)) return res.status(400).json({ error: 'Decisión inválida' });
-  try {
-    const { rows: [report] } = await pool.query(
-      `SELECT * FROM payment_reports WHERE id = $1::uuid AND portfolio_id = $2::uuid`,
-      [req.params.id, req.user!.portfolio_id]);
-    if (!report || report.status !== 'pending')
-      return res.status(404).json({ error: 'Reporte no encontrado o ya resuelto' });
+  const reference = String(req.body?.reference ?? '').trim().slice(0, 120);
+  const allowDup = req.body?.allow_duplicate_reference === true;
 
-    let newStatus = '';
+  const db = await pool.connect();
+  let report: any, newStatus = '';
+  try {
+    await db.query('BEGIN');
+    const { rows: [r] } = await db.query(
+      `SELECT * FROM payment_reports WHERE id = $1::uuid AND portfolio_id = $2::uuid FOR UPDATE`,
+      [req.params.id, req.user!.portfolio_id]);
+    if (!r || r.status !== 'pending') {
+      await db.query('ROLLBACK');
+      return res.status(404).json({ error: 'Reporte no encontrado o ya resuelto' });
+    }
+    report = r;
+    await db.query(`SELECT id FROM orders WHERE id = $1::uuid FOR UPDATE`, [report.order_id]);
+
     if (decision === 'approve') {
-      await pool.query(
+      await lockPortfolioPayments(db, report.portfolio_id);
+      if (reference && !allowDup) {
+        const dup = await findDuplicateReference(db, report.portfolio_id, reference);
+        if (dup) {
+          await db.query('ROLLBACK');
+          return res.status(409).json(duplicateReferenceBody(dup));
+        }
+      }
+      await db.query(
         `UPDATE payment_reports SET status = 'approved', resolved_at = NOW() WHERE id = $1::uuid`,
         [report.id]);
-      await pool.query(
+      await db.query(
         `INSERT INTO payments (portfolio_id, order_id, amount, method, reference, payment_date)
          VALUES ($1::uuid, $2::uuid, $3::numeric, 'Bre-b', $4, CURRENT_DATE)`,
-        [report.portfolio_id, report.order_id, String(report.amount), `Reporte ${String(report.id).slice(0, 8)}`]);
-      const totals = await getOrderTotals(report.order_id);
+        [report.portfolio_id, report.order_id, String(report.amount), reference || `Reporte ${String(report.id).slice(0, 8)}`]);
+      const totals = await getOrderTotals(report.order_id, db);
       newStatus = totals.balance <= 0 ? 'paid' : 'apartada';
-      await pool.query(
+      await db.query(
         `UPDATE orders SET status = $1, expires_at = NULL, updated_at = NOW() WHERE id = $2::uuid`,
         [newStatus, report.order_id]);
-      if (newStatus === 'paid') await ensureShipmentFor(report.order_id, report.portfolio_id);
+      if (newStatus === 'paid') await ensureShipmentFor(report.order_id, report.portfolio_id, db);
     } else {
-      await pool.query(
+      await db.query(
         `UPDATE payment_reports SET status = 'rejected', resolved_at = NOW() WHERE id = $1::uuid`,
         [report.id]);
-      // Si la bolsita ya tiene abonos aprobados, sigue Apartada (sin vencimiento); si no, vuelve a borrador con 12 h
-      const tRej = await getOrderTotals(report.order_id);
+      // Si la bolsita ya tiene abonos aprobados, sigue Apartada (sin vencimiento); si no, vuelve a borrador con su plazo
+      const tRej = await getOrderTotals(report.order_id, db);
       if (tRej.paid > 0) {
         newStatus = 'apartada';
-        await pool.query(
+        await db.query(
           `UPDATE orders SET status = 'apartada', expires_at = NULL, updated_at = NOW() WHERE id = $1::uuid`,
           [report.order_id]);
       } else {
         newStatus = 'draft';
-        await pool.query(`UPDATE order_items SET confirmed = TRUE WHERE order_id = $1::uuid`, [report.order_id]);
-        await pool.query(
-          `UPDATE orders SET status = 'draft', expires_at = NOW() + INTERVAL '12 hours', updated_at = NOW() WHERE id = $1::uuid`,
-          [report.order_id]);
+        const { holdHours } = await draftRules(report.portfolio_id, db);
+        await db.query(`UPDATE order_items SET confirmed = TRUE WHERE order_id = $1::uuid`, [report.order_id]);
+        await db.query(
+          `UPDATE orders SET status = 'draft', expires_at = NOW() + ($2 || ' hours')::interval, updated_at = NOW() WHERE id = $1::uuid`,
+          [report.order_id, String(holdHours)]);
       }
     }
+    await db.query('COMMIT');
+  } catch (e: any) {
+    try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    console.error('ERROR en /reports/:id/resolve →', e);
+    return res.status(500).json({ error: 'Error al confirmar el abono. Intenta de nuevo.' });
+  } finally {
+    db.release();
+  }
 
+  try {
     const { rows: [ord] } = await pool.query(
       `SELECT client_id, order_number FROM orders WHERE id = $1`, [report.order_id]);
-    emitPortfolio(report.portfolio_id, 'report-resolved', {
+    const event = {
       portfolioId: report.portfolio_id,
       clientId: ord?.client_id || null,
       orderNumber: ord?.order_number || '',
       decision,
       newStatus,
-    });
+    };
+    emitAdmins(report.portfolio_id, 'report-resolved', event);
+    if (ord?.client_id) emitUser(ord.client_id, 'report-resolved', event);
     // Push al cliente con la respuesta de la tienda
     if (ord?.client_id) {
       void pushToUsers([ord.client_id], decision === 'approve'
@@ -415,12 +469,12 @@ router.post('/reports/:id/resolve', authenticate, requireRole('admin', 'super_ad
             data: { type: 'payment_resolved', decision },
           });
     }
-
     const totals = await getOrderTotals(report.order_id);
     return res.json({ ok: true, new_status: newStatus, ...totals });
-  } catch (e: any) {
-    console.error('ERROR en /reports/:id/resolve →', e);
-    return res.status(500).json({ error: 'Error al confirmar el abono: ' + (e && e.message ? e.message : 'desconocido') });
+  } catch (e) {
+    // La decisión YA quedó guardada; solo falló el aviso o la lectura final
+    console.error('Aviso de /reports/:id/resolve →', e);
+    return res.json({ ok: true, new_status: newStatus });
   }
 });
 

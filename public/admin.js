@@ -35,11 +35,21 @@ async function api(path, opts = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !path.includes('/auth/')) { logout(); throw new Error('Sesión vencida: ingresa de nuevo'); }
-  if (!res.ok) throw new Error(data.error || 'Error ' + res.status);
+  if (!res.ok) { const err = new Error(data.error || 'Error ' + res.status); err.status = res.status; err.code = data.code; err.data = data; throw err; }
   if (path === '/api/admin/settings' && !opts.method && typeof TLSTheme !== 'undefined') {
     try { var th = TLSTheme.sanitize(data.theme); if (th) TLSTheme.apply(th); else TLSTheme.reset(); TLSTheme.cacheSet('admin', th); } catch (e) {}
   }
   return data;
+}
+/** Guarda un abono. Si la referencia ya existe en otro pedido, advierte y solo registra si el administrador confirma. */
+async function apiPayment(path, opts) {
+  try { return await api(path, opts); }
+  catch (e) {
+    if (e.code !== 'DUP_REFERENCE') throw e;
+    const ok = confirm('⚠ ' + e.message + '\n\nPuede ser un comprobante repetido. Verifica en tu banco antes de continuar.\n\n¿Registrar el abono de todos modos?');
+    if (!ok) throw new Error('Abono NO registrado: la referencia ya existe en el pedido ' + (e.data && e.data.order_number || ''));
+    return api(path, { ...opts, body: { ...opts.body, allow_duplicate_reference: true } });
+  }
 }
 function toast(msg) { const t = $('toast'); if (!t) return; t.textContent = msg; t.classList.remove('hidden'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('hidden'), 3200); }
 function closeModal(id) { $(id).classList.remove('open'); }
@@ -947,7 +957,7 @@ async function saveManualPay() {
   if (amount > Number(o.balance) && !confirm('El monto (' + money(amount) + ') supera el saldo (' + money(o.balance) + '). ¿Registrarlo de todos modos?')) return;
   const btn = $('mpSave'); btn.disabled = true;
   try {
-    const r = await api('/api/admin/orders/' + o.id + '/payments', { method: 'POST', body: { amount, method: $('mpMethod').value, reference: $('mpRef').value.trim() || null, payment_date: $('mpDate').value } });
+    const r = await apiPayment('/api/admin/orders/' + o.id + '/payments', { method: 'POST', body: { amount, method: $('mpMethod').value, reference: $('mpRef').value.trim() || null, payment_date: $('mpDate').value } });
     toast('✔ Abono guardado · ' + o.order_number + (r.new_status === 'paid' ? ' quedó PAGADA' : ' · saldo ' + money(r.balance)));
     await loadManualPay();
   } catch (e) { toast('⚠ ' + e.message); btn.disabled = false; }
@@ -970,7 +980,7 @@ async function savePayEdit() {
   if (!$('peDate').value) return toast('⚠ Indica la fecha');
   const btn = $('peSave'); btn.disabled = true;
   try {
-    const r = await api('/api/admin/payments/' + id, { method: 'PUT', body: { amount, payment_date: $('peDate').value, method: $('peMethod').value, reference: $('peRef').value.trim(), note: '' } });
+    const r = await apiPayment('/api/admin/payments/' + id, { method: 'PUT', body: { amount, payment_date: $('peDate').value, method: $('peMethod').value, reference: $('peRef').value.trim(), note: '' } });
     closeModal('payEditModal');
     toast('✔ Abono actualizado · saldo ' + money(r.balance) + (r.new_status === 'paid' ? ' · bolsita PAGADA' : ''));
     loadManualPay();
@@ -992,12 +1002,22 @@ async function loadReports() {
     rows.map(r => `<tr><td><b>${esc(r.order_number)}</b></td><td>${esc(r.client_name || '')}</td><td>${esc(r.client_whatsapp || '')}</td><td><b>${money(r.amount)}</b></td><td>${new Date(r.reported_at).toLocaleString('es-CO')}</td><td class="acts"><button class="btn primary" onclick="resolveReport('${r.id}','approve')">Aprobar</button><button class="btn danger" onclick="resolveReport('${r.id}','reject')">Rechazar</button></td></tr>`).join('') +
     '</tbody></table></div>' : '<p class="note">No hay abonos pendientes por confirmar. ✔</p>');
 }
+let RESOLVING = false;   // evita disparar dos aprobaciones seguidas (el servidor también lo impide)
 async function resolveReport(id, decision) {
+  if (RESOLVING) return;
+  let reference = '';
+  if (decision === 'approve') {
+    const v = prompt('Referencia de la transacción (del comprobante o de tu extracto bancario).\nSirve para detectar comprobantes repetidos. Puedes dejarla vacía.', '');
+    if (v === null) return;   // canceló: no se aprueba
+    reference = v.trim();
+  }
+  RESOLVING = true;
   try {
-    const r = await api('/api/orders/reports/' + id + '/resolve', { method: 'POST', body: { decision } });
+    const r = await apiPayment('/api/orders/reports/' + id + '/resolve', { method: 'POST', body: { decision, reference } });
     toast(decision === 'approve' ? '✔ Abono aprobado → bolsita ' + (r.new_status === 'paid' ? 'PAGADA' : 'APARTADA') : 'Abono rechazado → bolsita ' + (r.new_status === 'apartada' ? 'sigue APARTADA' : 'vuelve a borrador'));
     loadReports();
-  } catch (e) { toast('⚠ ' + e.message); }
+  } catch (e) { toast('⚠ ' + e.message); loadReports(); }
+  finally { RESOLVING = false; }
 }
 
 /* ---------- Inventario ---------- */
@@ -1403,7 +1423,7 @@ async function addOrderPayment(orderId) {
   const amount = Number($('pAmount').value) || 0;
   if (amount <= 0) return toast('⚠ Indica un valor mayor a 0');
   try {
-    await api('/api/admin/orders/' + orderId + '/payments', { method: 'POST', body: { amount, method: $('pMethod').value, reference: $('pRef').value.trim(), payment_date: $('omPayDate').value || null } });
+    await apiPayment('/api/admin/orders/' + orderId + '/payments', { method: 'POST', body: { amount, method: $('pMethod').value, reference: $('pRef').value.trim(), payment_date: $('omPayDate').value || null } });
     toast('✔ Abono registrado'); openOrder(orderId); loadOrders();
   } catch (e) { toast('⚠ ' + e.message); }
 }
@@ -1507,6 +1527,7 @@ async function loadConfig() {
   set('gBagsLabel', CFG.bags_label || ''); set('gBagsIcon', typeof CFG.bags_icon === 'string' ? CFG.bags_icon : '🛍️'); set('gShipTpl', CFG.shipping_template || ''); set('gHelpTpl', CFG.help_template || '');
   set('gPrefix', CFG.order_prefix || ''); set('gStart', CFG.order_start || 1); set('gDigits', CFG.order_digits || 5);
   set('gMin', CFG.min_payment_amount || 0);
+  set('gHold', CFG.draft_hold_hours || 12); fillWholesale();
   { const cm = $('gChristian'); if (cm) cm.checked = !!profitConfig().christianMode; }
   set('uiThemeSel', localStorage.getItem('uiTheme') || 'light');
   set('uiLayoutSel', localStorage.getItem('uiLayout') || 'top'); try { dzLoad(); } catch (e) {}
@@ -1516,6 +1537,49 @@ async function saveChristianMode() {
   const pc = Object.assign({}, profitConfig(), { christianMode: on });
   try { await api('/api/admin/settings', { method: 'PUT', body: { profit_config: pc } }); CFG.profit_config = pc; toast(on ? '✔ Modo cristiano habilitado' : '✔ Modo cristiano deshabilitado'); }
   catch (e) { $('gChristian').checked = !on; toast('⚠ ' + e.message); }
+}
+/* ---------- Ventas al por mayor ----------
+   Venta normal: máximo de 1 a 10 unidades de un mismo producto por cliente sin pagar.
+   Al por mayor: cualquier máximo; 0 = sin límite. El servidor valida lo mismo. */
+const RETAIL_MAX_QTY = 10;
+function wholesaleHint() {
+  const on = !!$('gWholesale').checked, inp = $('gMaxQty'), hint = $('wsHint');
+  inp.min = on ? '0' : '1';
+  if (on) inp.removeAttribute('max'); else inp.max = String(RETAIL_MAX_QTY);
+  hint.innerHTML = on
+    ? '⚠️ <b>Venta al por mayor activa.</b> Escribe el máximo que una clienta puede apartar de un mismo producto sin pagar (0 = sin límite). Un máximo alto permite que una sola cuenta bloquee tu inventario hasta que su bolsita venza.'
+    : 'De 1 a ' + RETAIL_MAX_QTY + ' unidades. Activa «Vender al por mayor» para permitir más.';
+}
+function fillWholesale() {
+  const cb = $('gWholesale'), inp = $('gMaxQty'); if (!cb || !inp) return;
+  cb.checked = !!CFG.wholesale_enabled;
+  inp.value = CFG.max_qty_per_client ?? RETAIL_MAX_QTY;
+  wholesaleHint();
+}
+async function toggleWholesale() {
+  const cb = $('gWholesale'), on = !!cb.checked;
+  const msg = on
+    ? '⚠️ Vender al por mayor\n\nTus clientes podrán agregar más de ' + RETAIL_MAX_QTY + ' unidades de un mismo producto sin pagar. Una sola cuenta podría apartar gran parte de tu inventario hasta que su bolsita venza.\n\nDespués define el máximo por producto y cliente. ¿Activar la venta al por mayor?'
+    : '⚠️ Desactivar la venta al por mayor\n\nTus clientes volverán a poder apartar máximo ' + RETAIL_MAX_QTY + ' unidades de un mismo producto sin pagar. Las bolsitas que ya tienen más unidades no cambian.\n\n¿Desactivar?';
+  if (!confirm(msg)) { cb.checked = !on; return; }
+  try {
+    await api('/api/admin/settings', { method: 'PUT', body: { wholesale_enabled: on } });
+    CFG = await api('/api/admin/settings');
+    fillWholesale();
+    toast(on ? '✔ Venta al por mayor activada. Define el máximo por producto y cliente.' : '✔ Venta al por mayor desactivada: máximo ' + CFG.max_qty_per_client + ' unidades');
+    if (on) { $('gMaxQty').focus(); $('gMaxQty').select(); }
+  } catch (e) { cb.checked = !on; wholesaleHint(); toast('⚠ ' + e.message); }
+}
+async function saveMaxQty() {
+  const on = !!$('gWholesale').checked, raw = $('gMaxQty').value.trim(), n = Number(raw);
+  if (raw === '' || !Number.isInteger(n) || n < 0) return toast('⚠ Escribe un número entero de unidades.');
+  if (!on && (n < 1 || n > RETAIL_MAX_QTY)) return toast('⚠ Sin «Vender al por mayor» el máximo es de 1 a ' + RETAIL_MAX_QTY + ' unidades. Actívalo para permitir más.');
+  if (on && n === 0 && !confirm('⚠️ Sin límite\n\nUna sola clienta podrá apartar TODO el stock de un producto sin pagar hasta que su bolsita venza. ¿Quitar el límite?')) return;
+  try {
+    await api('/api/admin/settings', { method: 'PUT', body: { max_qty_per_client: n } });
+    CFG.max_qty_per_client = n;
+    toast(n === 0 ? '✔ Sin límite de unidades por cliente' : '✔ Máximo guardado: ' + n + ' unidades por producto y cliente');
+  } catch (e) { toast('⚠ ' + e.message); }
 }
 function readImg(input, kind) {
   const f = input.files && input.files[0]; if (!f) return;
@@ -1551,6 +1615,7 @@ async function saveGeneral() {
       whatsapp_number: $('gWa').value.trim(), whatsapp_template: $('gTpl').value,
       order_prefix: $('gPrefix').value.trim(), order_digits: Number($('gDigits').value) || 5, order_start: Number($('gStart').value) || 1,
       min_payment_amount: Number($('gMin').value) || 0,
+      draft_hold_hours: Number($('gHold').value) || 12,
       bags_label: $('gBagsLabel').value.trim(), bags_icon: $('gBagsIcon').value, shipping_template: $('gShipTpl').value, help_template: $('gHelpTpl').value,
     } });
     toast('✔ Configuración guardada'); loadConfig();
@@ -2224,6 +2289,7 @@ async function executeWipe() {
   set('gBagsLabel', CFG.bags_label || ''); set('gBagsIcon', typeof CFG.bags_icon === 'string' ? CFG.bags_icon : '🛍️'); set('gShipTpl', CFG.shipping_template || ''); set('gHelpTpl', CFG.help_template || '');
       set('gPrefix', CFG.order_prefix || ''); set('gStart', CFG.order_start || 1); set('gDigits', CFG.order_digits || 5);
       set('gMin', CFG.min_payment_amount || 0);
+      set('gHold', CFG.draft_hold_hours || 12); fillWholesale();
       { var cm = $('gChristian'); if (cm) cm.checked = !!profitConfig().christianMode; }
       set('uiThemeSel', localStorage.getItem('uiTheme') || 'light');
       set('uiLayoutSel', localStorage.getItem('uiLayout') || 'top'); try { dzLoad(); } catch (e) {}
@@ -2629,7 +2695,7 @@ async function saveVenta() {
     }
     let cur = 'apartada';   // el pedido nace Apartada
     if (payAmount > 0) {
-      const pr = await api(`/api/admin/orders/${orderId}/payments`, { method: 'POST', body: { amount: payAmount, method: $('vPayMethod').value, reference: $('vPayRef').value, note: notes || undefined, payment_date: $('vPayDate').value || today() } });
+      const pr = await apiPayment(`/api/admin/orders/${orderId}/payments`, { method: 'POST', body: { amount: payAmount, method: $('vPayMethod').value, reference: $('vPayRef').value, note: notes || undefined, payment_date: $('vPayDate').value || today() } });
       if (pr && pr.new_status) cur = pr.new_status;   // si el abono cubre el total, el servidor ya lo pasó a Pagada
     }
     if (wanted !== 'apartada' && wanted !== cur) await api(`/api/admin/orders/${orderId}`, { method: 'PUT', body: { status: wanted } });

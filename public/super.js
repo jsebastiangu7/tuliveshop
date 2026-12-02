@@ -174,7 +174,7 @@ async function loadPortfolios() {
     $('pfTable').innerHTML = PORTFOLIOS.length ?
       '<div class="tablewrap"><table><thead><tr><th>Tienda</th><th>Enlace público</th><th>Bre-B</th><th>WhatsApp</th><th>Num.</th><th>Admins</th><th>Clientes</th><th>Productos</th><th>Pedidos</th><th></th></tr></thead><tbody>' +
       PORTFOLIOS.map(p => `<tr><td><b>${esc(p.name)}</b>${p.hidden ? ' <span class="pill warn">Oculta</span>' : ''}</td><td><a href="/?t=${esc(p.slug)}" target="_blank" rel="noopener" style="color:var(--brand)">/?t=${esc(p.slug)}</a></td><td>${esc(p.bre_b_key || '—')}</td><td>${esc(p.whatsapp_number || '—')}</td><td>${esc(p.order_prefix || '')}</td><td>${p.admins}</td><td>${p.clients}</td><td>${p.products}</td><td>${p.orders}</td>
-        <td><div class="acts"><button class="btn btn-ghost btn-sm" onclick="openAdmins('${p.id}')">Administradores</button><button class="btn btn-ghost btn-sm" onclick="openPortfolio('${p.id}')">Editar</button><button class="btn btn-ghost btn-sm" onclick="toggleHidden('${p.id}')">${p.hidden ? 'Mostrar tienda' : 'Ocultar tienda'}</button><button class="btn btn-danger btn-sm" onclick="openDeletePortfolio('${p.id}')">Eliminar</button></div></td></tr>`).join('') +
+        <td><div class="acts"><button class="btn btn-ghost btn-sm" data-click="openAdmins" data-a1="${p.id}">Administradores</button><button class="btn btn-ghost btn-sm" data-click="openPortfolio" data-a1="${p.id}">Editar</button><button class="btn btn-ghost btn-sm" data-click="toggleHidden" data-a1="${p.id}">${p.hidden ? 'Mostrar tienda' : 'Ocultar tienda'}</button><button class="btn btn-danger btn-sm" data-click="openDeletePortfolio" data-a1="${p.id}">Eliminar</button></div></td></tr>`).join('') +
       '</tbody></table></div>' :
       '<p class="empty">Aún no hay tiendas. Crea la primera con «+ Nueva tienda».</p>';
   } catch (e) { toast('⚠ ' + e.message); }
@@ -258,8 +258,8 @@ async function renderAdmins() {
       '<div class="tablewrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Estado</th><th>Documento</th><th></th></tr></thead><tbody>' +
       rows.map(a => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.email)}</td>
         <td>${a.status === 'Activo' ? '<span class="pill ok">Activo</span>' : '<span class="pill danger">Inactivo</span>'}</td>
-        <td>${a.has_document ? `<button class="btn btn-ghost btn-sm" onclick="viewDoc('${a.id}')">Ver</button> ` : '<span class="pill warn">Sin documento</span> '}<button class="btn btn-ghost btn-sm" onclick="replaceDoc('${a.id}')">${a.has_document ? 'Reemplazar' : 'Subir'}</button>${a.has_document ? ` <button class="btn btn-ghost btn-sm" onclick="deleteDoc('${a.id}')">Eliminar</button>` : ''}</td>
-        <td><div class="acts"><button class="btn btn-ghost btn-sm" onclick="resetAdminPass('${a.id}')">Restablecer contraseña</button><button class="btn btn-sm ${a.status === 'Activo' ? 'btn-danger' : 'btn-primary'}" onclick="toggleAdmin('${a.id}','${a.status === 'Activo' ? 'Inactivo' : 'Activo'}')">${a.status === 'Activo' ? 'Inactivar' : 'Activar'}</button></div></td></tr>`).join('') +
+        <td>${a.has_document ? `<button class="btn btn-ghost btn-sm" data-click="viewDoc" data-a1="${a.id}">Ver</button> ` : '<span class="pill warn">Sin documento</span> '}<button class="btn btn-ghost btn-sm" data-click="replaceDoc" data-a1="${a.id}">${a.has_document ? 'Reemplazar' : 'Subir'}</button>${a.has_document ? ` <button class="btn btn-ghost btn-sm" data-click="deleteDoc" data-a1="${a.id}">Eliminar</button>` : ''}</td>
+        <td><div class="acts"><button class="btn btn-ghost btn-sm" data-click="resetAdminPass" data-a1="${a.id}">Restablecer contraseña</button><button class="btn btn-sm ${a.status === 'Activo' ? 'btn-danger' : 'btn-primary'}" data-click="toggleAdmin" data-a1="${a.id}" data-a2="${a.status === 'Activo' ? 'Inactivo' : 'Activo'}">${a.status === 'Activo' ? 'Inactivar' : 'Activar'}</button></div></td></tr>`).join('') +
       '</tbody></table></div>' :
       '<p class="empty" style="padding:16px">Esta tienda aún no tiene administradores.</p>';
   } catch (e) { toast('⚠ ' + e.message); }
@@ -285,3 +285,29 @@ async function resetAdminPass(id) {
 }
 
 document.addEventListener('DOMContentLoaded', init);
+
+// Lista blanca de acciones que el HTML puede invocar (data-click / data-change / data-input / data-submit).
+registerActions({
+  toggleTheme: () => toggleTheme(),
+  logout: () => logout(),
+  login: (el, e) => login(e),
+  openPortfolio: (el) => openPortfolio(el.dataset.a1),
+  suggestSlug: () => suggestSlug(),
+  touchSlug: (el) => { el.dataset.touched = 1; },
+  clickInput: (el) => $(el.dataset.a1).click(),
+  pickDoc: (el) => pickDoc(el, el.dataset.a1),
+  showDataPolicy: (el, e) => { e.preventDefault(); showDataPolicy(); },
+  closeModal: (el) => closeModal(el.dataset.a1),
+  savePortfolio: () => savePortfolio(),
+  createAdmin: () => createAdmin(),
+  delTextCheck: (el) => { $('delBtn').disabled = el.value !== 'Borrar tienda'; },
+  confirmDeletePortfolio: () => confirmDeletePortfolio(),
+  openAdmins: (el) => openAdmins(el.dataset.a1),
+  toggleHidden: (el) => toggleHidden(el.dataset.a1),
+  openDeletePortfolio: (el) => openDeletePortfolio(el.dataset.a1),
+  viewDoc: (el) => viewDoc(el.dataset.a1),
+  replaceDoc: (el) => replaceDoc(el.dataset.a1),
+  deleteDoc: (el) => deleteDoc(el.dataset.a1),
+  resetAdminPass: (el) => resetAdminPass(el.dataset.a1),
+  toggleAdmin: (el) => toggleAdmin(el.dataset.a1, el.dataset.a2),
+});

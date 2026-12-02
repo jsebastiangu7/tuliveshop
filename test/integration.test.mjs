@@ -441,3 +441,22 @@ test('script: los abonos antiguos «PANDALA KAWAII» se convierten en descuentos
   assert.equal(Number(await one(`SELECT count(*) FROM order_discounts WHERE order_id = $1`, [o.body.id])), 1);
   assert.equal((await call(ADMIN, 'GET', `/api/admin/orders/${o.body.id}`)).body.balance, balBefore, 'el saldo no cambia');
 });
+
+test('política del navegador: código en línea prohibido en todas las páginas salvo el panel del admin', async () => {
+  const csp = async (path) => (await fetch(B + path)).headers.get('content-security-policy') || '';
+  for (const path of ['/', '/?t=tienda', '/client.html', '/client', '/super.html', '/legal.html', '/activar.html', '/reset.html', '/index.html', '/landing.html']) {
+    const v = await csp(path);
+    assert.ok(!v.includes("'unsafe-inline' https://cdnjs") && v.includes("script-src-attr 'none'"), `${path} debe ser estricta: ${v}`);
+  }
+  assert.ok((await csp('/admin.html')).includes("script-src 'self' 'unsafe-inline'"), 'el panel del admin aún necesita código en línea');
+  // Ninguna página estricta puede traer <script> sin src ni on…="…" (se romperían en silencio)
+  const fs = await import('node:fs');
+  for (const f of ['client', 'landing', 'index', 'super', 'legal', 'activar', 'reset']) {
+    const html = fs.readFileSync(`public/${f}.html`, 'utf8');
+    assert.ok(!/<script(?![^>]*\bsrc=)(?![^>]*application\/ld\+json)[^>]*>/i.test(html), `${f}.html tiene <script> en línea`);
+    assert.ok(!/\son[a-z]+\s*=\s*["']/i.test(html), `${f}.html tiene manejadores on…="…"`);
+  }
+  for (const f of ['client', 'landing', 'index-page', 'super', 'legal', 'activar', 'reset', 'wallets', 'actions']) {
+    assert.ok(!/\son[a-z]+=\\?["']/.test(fs.readFileSync(`public/${f}.js`, 'utf8').replace(/\/\/.*$/gm, '')), `${f}.js genera manejadores on…="…"`);
+  }
+});

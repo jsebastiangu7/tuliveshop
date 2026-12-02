@@ -133,13 +133,20 @@
     return el;
   }
   function setStyle(st) { try { document.documentElement.setAttribute('data-style', st === 'flat' ? 'flat' : 'glass'); } catch (e) {} }
-  function apply(theme) { styleEl().textContent = buildCss(theme); var t = sanitize(theme); setStyle(t && t.style); }
-  function reset() { var el = document.getElementById('tls-theme-vars'); if (el) el.remove(); setStyle('glass'); }
+  // def = estilo por defecto de la tienda (ui_style del servidor) cuando el tema no elige uno
+  function apply(theme, def) { styleEl().textContent = buildCss(theme); var t = sanitize(theme); setStyle((t && t.style) || def); }
+  function reset(def) { var el = document.getElementById('tls-theme-vars'); if (el) el.remove(); setStyle(def); }
   function cacheGet(slug) { try { return sanitize(JSON.parse(localStorage.getItem(LS + slug))); } catch (e) { return null; } }
-  function cacheSet(slug, theme) {
+  function cacheSet(slug, theme, def) {
     try { if (theme) localStorage.setItem(LS + slug, JSON.stringify(theme)); else localStorage.removeItem(LS + slug); } catch (e) {}
+    try { if (def) localStorage.setItem(LS + 'style:' + slug, def); } catch (e) {}
+  }
+  // Antes de que responda el servidor: lo último conocido de esa tienda (evita un parpadeo de estilo)
+  function applyCached(slug) {
+    var def; try { def = localStorage.getItem(LS + 'style:' + slug) || undefined; } catch (e) {}
+    var t = cacheGet(slug); if (t) apply(t, def); else if (def) setStyle(def);
   }
 
   return { DEFAULTS: DEFAULTS, KEYS: KEYS, derive: derive, check: check, sanitize: sanitize, buildCss: buildCss,
-    apply: apply, reset: reset, contrast: contrast, cacheGet: cacheGet, cacheSet: cacheSet, full: full };
+    apply: apply, reset: reset, contrast: contrast, cacheGet: cacheGet, cacheSet: cacheSet, applyCached: applyCached, full: full };
 });

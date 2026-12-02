@@ -346,10 +346,38 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
   .ogrid > :last-child, .vgrid > :last-child { grid-column: 1 / -1; justify-self: end; width: auto !important; }
   .ogrid > div:last-child, .vgrid > div:last-child { display: flex; gap: 8px; }
 }
+/* ===== Íconos (public/icons.svg) ===== */
+.ic { width: 1.15em; height: 1.15em; vertical-align: -.2em; flex: none; display: inline-block; }
+.btn .ic:only-child, .theme-toggle .ic { width: 1.25em; height: 1.25em; }
+.dot-red { display: inline-block; width: .62em; height: .62em; border-radius: 50%; background: var(--danger); vertical-align: .05em; }
+h1 .ic, h2 .ic, h3 .ic { color: var(--brand); }
+/* Tarjetas de cifras: el ancho mínimo va en "em" (crece con la letra del teléfono), así con letra grande
+   pasan a una columna en vez de apretar la cifra */
+.opk { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)) !important; }
+.opk2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr)) !important; }
+.opk2 .kpi:last-child:nth-child(odd) { grid-column: auto !important; }
+/* ===== Celular: nada se sale de su cuadro, aunque el teléfono tenga la letra agrandada =====
+   El tamaño de las cifras se ajusta al ancho de su tarjeta (cqi = % del ancho del cuadro). */
+.kpi, .card, .dcard { container-type: inline-size; }
+.kpi .metric { font-size: clamp(14px, 12.5cqi, 20px); }
+.kpi.hero .metric { font-size: clamp(15px, 12.5cqi, 30px); }
+.card .metric { font-size: clamp(18px, 12.5cqi, 26px); overflow-wrap: anywhere; }
+.kpi .label, .card .label, .kfoot, .opchip { overflow-wrap: anywhere; }
+main, .view, .panel, .glass { min-width: 0; max-width: 100%; }
+img, svg, canvas, video { max-width: 100%; }
+select, input, textarea { max-width: 100%; }
+@media (max-width: 640px) {
+  .card .metric { font-size: clamp(18px, 12.5cqi, 22px); }
+  .hbars .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .hbars .row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .hbars .val { white-space: normal; text-align: right; }
+  .opchips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .opchip { max-width: 100%; }
+}
 </style>
-<link rel="stylesheet" href="/theme.css?v=3">
+<link rel="stylesheet" href="/theme.css?v=5">
 <link rel="stylesheet" href="/wallets.css?v=1">
-<script src="/theme.js?v=2"></script>
+<script src="/theme.js?v=3"></script>
 </head>
 <body>
 
@@ -357,14 +385,14 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
   <a class="brand" href="/admin.html" data-click="showTabLink" data-a1="dash" title="Ir al dashboard" style="color:inherit;text-decoration:none;cursor:pointer">Tu <span>Live Shop</span> <i class="dot">•</i> <b id="brandStore">Admin</b></a>
   <nav id="tabs" class="chips"></nav>
   <div class="header-right">
-    <button class="theme-toggle" data-click="toggleTheme" title="Cambiar tema" id="themeBtn">🌙</button>
+    <button class="theme-toggle" data-click="toggleTheme" title="Cambiar tema" id="themeBtn"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#moon"/></svg></button>
     <div class="who-wrap">
-      <button class="who-btn" data-click="toggleUserMenu">👑 <span id="whoName">Admin</span> ▾</button>
+      <button class="who-btn" data-click="toggleUserMenu"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#crown"/></svg> <span id="whoName">Admin</span> ▾</button>
       <div id="userMenu" class="glass hidden">
-        <button data-click="menuGo" data-a1="config">⚙️ Configuración</button>
-        <button data-click="menuGo" data-a1="legal">📜 Legal</button>
+        <button data-click="menuGo" data-a1="config"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#settings"/></svg> Configuración</button>
+        <button data-click="menuGo" data-a1="legal"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#scroll-text"/></svg> Legal</button>
         <div style="height:1px; background:var(--border); margin:4px 0;"></div>
-        <button data-click="logout" style="color:var(--danger)">🚪 Cerrar sesión</button>
+        <button data-click="logout" style="color:var(--danger)"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#log-out"/></svg> Cerrar sesión</button>
       </div>
     </div>
   </div>
@@ -374,7 +402,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
   <!-- LOGIN -->
   <section id="view-login" class="view active">
     <div style="max-width:440px; margin:60px auto">
-      <h1 style="text-align:center">🏪 Acceso Administrador</h1>
+      <h1 style="text-align:center"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#store"/></svg> Acceso Administrador</h1>
       <p class="note" style="text-align:center; margin-bottom:24px">Gestiona tu tienda: inventario, pedidos, logística, utilidad y facturación.</p>
       <form class="panel glass" data-submit="adminLogin" data-submit-a1="@event" style="display:grid; gap:12px">
         <div class="field"><label>Correo</label><input id="aEmail" type="email" required autocomplete="username"></div>
@@ -392,7 +420,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
     <div class="panel glass" id="ownerPanel">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <h2 style="margin:0">Panel del dueño</h2>
-        <button class="btn primary" data-click="openExport">⬇ Descargar Excel</button>
+        <button class="btn primary" data-click="openExport"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#download"/></svg> Descargar Excel</button>
       </div>
       <div class="oprange">
         <div class="opseg" id="opPresets">
@@ -504,7 +532,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
     <div class="grid dashboard-grid" style="margin-top:14px">
       <div class="panel glass"><h2>Logística (vista rápida)</h2><div id="dashLogis"></div></div>
       <div class="panel glass"><h2>Pedidos por cliente</h2>
-        <input id="dashClientSearch" type="search" placeholder="🔎 Buscar cliente…" data-input="fillDashboardClients" autocomplete="off" style="width:100%; margin-bottom:6px">
+        <input id="dashClientSearch" type="search" placeholder="Buscar cliente…" data-input="fillDashboardClients" autocomplete="off" style="width:100%; margin-bottom:6px">
         <select id="dashboardClient" data-change="renderClientOrders" style="width:100%; margin-bottom:10px"><option value="">Seleccionar cliente…</option></select>
         <div id="chClients" style="margin-bottom:10px"></div>
         <div id="clientOrders"><div class="empty">Selecciona un cliente para ver sus pedidos.</div></div>
@@ -528,7 +556,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
       <div class="vbtns">
         <button type="button" class="btn" data-click="ventaNewClient">+ Cliente</button>
         <button type="button" class="btn" data-click="ventaNewProduct">+ Producto</button>
-        <button type="button" class="btn" data-click="ventaScanCam">📷 Escanear producto</button>
+        <button type="button" class="btn" data-click="ventaScanCam"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#camera"/></svg> Escanear producto</button>
         <button type="button" class="btn" data-click="clearVenta">Limpiar</button>
       </div>
       <div class="vlines">
@@ -549,19 +577,19 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
   </section>
 
   <section id="view-ventas-prod" class="view">
-    <h1>📦 Ventas por producto</h1>
+    <h1><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#package"/></svg> Ventas por producto</h1>
     <p class="note">Busca el producto por su código, nombre o barcode (un solo campo) y asigna sus unidades disponibles a los clientes activos.</p>
     <div class="panel glass">
       <div class="fgrid" style="align-items:end">
         <div class="field" style="flex:2;position:relative"><label>Producto (escribe el código o el nombre)</label>
           <input type="hidden" id="vpProd">
-          <div style="display:flex;gap:6px"><input id="vpSearch" type="search" autocomplete="off" placeholder="🔎 Ej: KMT472, blusa rosa o escanea el barcode" style="flex:1;min-width:0;font-weight:700" data-input="vpSearchInput" data-focus="vpSearchInput" data-focus-a1="@true" data-keydown="vpSearchKey" data-keydown-a1="@event" data-blur="vpCloseLater"><button type="button" class="btn" id="vpClear" data-click="vpClear" title="Quitar producto" style="display:none">✕</button></div>
+          <div style="display:flex;gap:6px"><input id="vpSearch" type="search" autocomplete="off" placeholder="Ej: KMT472, blusa rosa o escanea el barcode" style="flex:1;min-width:0;font-weight:700" data-input="vpSearchInput" data-focus="vpSearchInput" data-focus-a1="@true" data-keydown="vpSearchKey" data-keydown-a1="@event" data-blur="vpCloseLater"><button type="button" class="btn" id="vpClear" data-click="vpClear" title="Quitar producto" style="display:none">✕</button></div>
           <div id="vpList" role="listbox" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:50;max-height:320px;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);margin-top:4px"></div></div>
         <div class="field" style="flex:1"><label>Disponibles</label><input id="vpAvail" type="text" readonly style="background:var(--surface-hover); font-weight:800; color:var(--brand)"></div>
         <div class="field" style="flex:1"><label>Buscar cliente</label><input id="vpClientSearch" type="text" placeholder="Escribe el nombre..." data-input="filterVpClients"></div>
       </div>
       <div class="tablewrap" style="margin-top:16px"><table class="adm"><thead><tr><th>Cliente</th><th>Pedido actual</th><th>Asignar cantidad</th></tr></thead><tbody id="vpClients"></tbody></table></div>
-      <div class="actions" style="margin-top:20px; justify-content:flex-end"><button class="btn primary" data-click="saveVpAssignments">✅ Asignar a pedidos</button></div>
+      <div class="actions" style="margin-top:20px; justify-content:flex-end"><button class="btn primary" data-click="saveVpAssignments"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#check"/></svg> Asignar a pedidos</button></div>
     </div>
   </section>
 
@@ -580,10 +608,10 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
     <p class="note">El stock disponible descuenta bolsitas activas y ventas.</p>
     <div class="toolbar">
       <button class="btn primary" data-click="openProduct">+ Agregar producto</button>
-      <button class="btn" data-click="scanInventory" title="Escanear código de barras con la cámara">📷 Escanear</button>
+      <button class="btn" data-click="scanInventory" title="Escanear código de barras con la cámara"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#camera"/></svg> Escanear</button>
       <input id="invSearch" placeholder="Buscar producto o código" data-input="renderInventory" data-keydown="invScanKey" data-keydown-a1="@event">
       <select id="invFilter" data-change="renderInventory"><option value="">Todos</option><option>EN STOCK</option><option>REPOSICIÓN</option><option>AGOTADO</option></select>
-      <button class="btn" data-click="loadTab" data-a1="inv">🔄</button>
+      <button class="btn" data-click="loadTab" data-a1="inv" aria-label="Actualizar" title="Actualizar"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#refresh-cw"/></svg></button>
     </div>
     <div id="invTable"></div>
   </section>
@@ -592,7 +620,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
   <section id="view-kits" class="view">
     <h1>Kits</h1>
     <p class="note">Combos armados con productos del inventario.</p>
-    <div class="toolbar"><button class="btn primary" data-click="openKit">+ Nuevo kit</button><button class="btn" data-click="loadTab" data-a1="kits">🔄</button></div>
+    <div class="toolbar"><button class="btn primary" data-click="openKit">+ Nuevo kit</button><button class="btn" data-click="loadTab" data-a1="kits" aria-label="Actualizar" title="Actualizar"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#refresh-cw"/></svg></button></div>
     <div id="kitsTable"></div>
   </section>
 
@@ -608,7 +636,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
   <section id="view-clients" class="view">
     <h1>Clientes</h1>
     <p class="note">Base de clientes con su historial de compras y saldos.</p>
-    <div class="toolbar"><button class="btn primary" data-click="openClient">+ Nuevo cliente</button><button class="btn" id="invPendBtn" data-click="invitePending">📲 Invitar pendientes</button><input id="cliSearch" placeholder="Buscar cliente" data-input="renderClients"><button class="btn" data-click="loadTab" data-a1="clients">🔄</button></div>
+    <div class="toolbar"><button class="btn primary" data-click="openClient">+ Nuevo cliente</button><button class="btn" id="invPendBtn" data-click="invitePending"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#message-circle"/></svg> Invitar pendientes</button><input id="cliSearch" placeholder="Buscar cliente" data-input="renderClients"><button class="btn" data-click="loadTab" data-a1="clients" aria-label="Actualizar" title="Actualizar"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#refresh-cw"/></svg></button></div>
     <div id="clientsTable"></div>
   </section>
 
@@ -623,7 +651,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
         <option value="apartada">Apartada</option><option value="paid">Pagada</option><option value="shipped">Enviada</option>
         <option value="delivered">Entregada</option><option value="canceled">Cancelada</option><option value="expired">Vencida</option>
       </select>
-      <button class="btn" data-click="loadTab" data-a1="orders">🔄</button>
+      <button class="btn" data-click="loadTab" data-a1="orders" aria-label="Actualizar" title="Actualizar"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#refresh-cw"/></svg></button>
     </div>
     <div id="ordersTable"></div>
   </section>
@@ -632,9 +660,9 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
   <section id="view-logis" class="view">
     <h1>Logística</h1>
     <p class="note">Pedidos pagados por despachar y envíos registrados.</p>
-    <div class="toolbar"><input id="logSearch" type="search" placeholder="🔎 Buscar cliente, WhatsApp, pedido, ciudad…" data-input="renderLogistics" autocomplete="off"><span id="logCount" class="note"></span><button class="btn" data-click="exportShipmentsExcel">⬇ Excel envíos</button><button class="btn" data-click="loadTab" data-a1="logis">🔄</button></div>
-    <h3>📦 Por enviar</h3><div id="logisPending"></div>
-    <h3 style="margin-top:20px">🚚 Enviados</h3><div id="logisSent"></div>
+    <div class="toolbar"><input id="logSearch" type="search" placeholder="Buscar cliente, WhatsApp, pedido, ciudad…" data-input="renderLogistics" autocomplete="off"><span id="logCount" class="note"></span><button class="btn" data-click="exportShipmentsExcel"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#download"/></svg> Excel envíos</button><button class="btn" data-click="loadTab" data-a1="logis" aria-label="Actualizar" title="Actualizar"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#refresh-cw"/></svg></button></div>
+    <h3><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#package"/></svg> Por enviar</h3><div id="logisPending"></div>
+    <h3 style="margin-top:20px"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#truck"/></svg> Enviados</h3><div id="logisSent"></div>
   </section>
 
   <!-- FINANZAS -->
@@ -657,7 +685,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
     <div class="panel glass" id="dzPanel">
       <h2>Diseño</h2>
       <p class="note">Elige 5 colores por modo; el sistema deriva el resto (texto, bordes, hover, botones). Se aplica a tu panel y a la tienda de tus clientes.</p>
-      <div class="dz-tabs"><button class="chip active" id="dzTabLight" data-click="dzMode" data-a1="light">☀️ Claro</button><button class="chip" id="dzTabDark" data-click="dzMode" data-a1="dark">🌙 Oscuro</button></div>
+      <div class="dz-tabs"><button class="chip active" id="dzTabLight" data-click="dzMode" data-a1="light"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#sun"/></svg> Claro</button><button class="chip" id="dzTabDark" data-click="dzMode" data-a1="dark"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#moon"/></svg> Oscuro</button></div>
       <div class="field" style="max-width:320px;margin-bottom:14px"><label>Estilo de botones y tarjetas</label><select id="dzStyle" data-change="dzStyleSet" data-change-a1="@value"><option value="glass">Cristal líquido</option><option value="flat">Plano</option></select></div>
       <div class="dz-grid" id="dzFields"></div>
       <div class="dz-alerts" id="dzAlerts"></div>
@@ -705,10 +733,10 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
       <h2>Personalización Pagos y Contacto</h2>
       <div class="fgrid">
         <div class="field" style="grid-column:1/-1"><label>Medio de pago (billetera)</label><div id="walletSummary" style="margin-bottom:8px"></div><button type="button" class="btn" id="walletBtn" data-click="openWalletModal">Configurar medio de pago</button></div>
-        <div class="field" style="grid-column:1/-1"><label>🔊 Voz de la alerta de abonos («Has recibido un abono de …»)</label>
+        <div class="field" style="grid-column:1/-1"><label><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#volume-2"/></svg> Voz de la alerta de abonos («Has recibido un abono de …»)</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="voiceOn" data-change="pkVoiceToggle" data-change-a1="@checked"> Activar</label>
-            <select id="voicePick" data-change="pkVoicePick" data-change-a1="@value" style="min-width:230px"></select>
+            <select id="voicePick" data-change="pkVoicePick" data-change-a1="@value" style="min-width:min(230px, 100%);max-width:100%"></select>
             <button type="button" class="btn" data-click="pkVoiceTest">▶ Probar voz</button>
           </div>
           <p class="note" id="voiceNote" style="margin:6px 0 0"></p>
@@ -726,17 +754,17 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
       <div class="actions" style="margin-top:12px"><button class="btn primary" data-click="saveGeneral">Guardar configuración</button></div>
     </div>
     <div class="panel glass">
-      <h2>🗂️ Datos JSON</h2>
+      <h2><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#database"/></svg> Datos JSON</h2>
       <p class="note"><b>Exportar JSON</b> descarga a tu PC una copia de seguridad de la tienda: categorías, productos, kits, clientes, pedidos y abonos (sin PIN de clientes ni fotos; las fotos quedan como enlaces). <b>Importar JSON</b> carga un archivo con ese mismo formato o el de tu software anterior: agrega y actualiza, <b>no borra</b> lo que ya tienes y, si algo falla, no se guarda nada.</p>
       <div class="actions">
-        <button class="btn primary" data-click="exportJson">⬇ Exportar JSON</button>
-        <button class="btn" data-click="clickInput" data-a1="importFile">⬆ Importar JSON</button>
+        <button class="btn primary" data-click="exportJson"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#download"/></svg> Exportar JSON</button>
+        <button class="btn" data-click="clickInput" data-a1="importFile"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#upload"/></svg> Importar JSON</button>
         <input type="file" id="importFile" accept=".json,application/json" style="display:none" data-change="onImportFile" data-change-a1="@event">
       </div>
       <div id="importResult" class="note" style="margin-top:12px"></div>
     </div>
     <div class="panel glass" style="border: 2px solid var(--danger) !important; background: rgba(239, 68, 68, 0.05) !important;">
-      <h2 style="color:var(--danger)">⚠️ Zona de peligro: Borrar toda la tienda</h2>
+      <h2 style="color:var(--danger)"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#triangle-alert"/></svg> Zona de peligro: Borrar toda la tienda</h2>
       <p class="note" style="color:var(--danger)">Esta acción eliminará <b>permanentemente</b> todo el inventario, categorías, kits, clientes, pedidos, abonos, logística, objetivos, donaciones y la configuración personalizada. <b>No se puede deshacer.</b></p>
       <button class="btn danger" data-click="openWipeModal">Borrar toda la información de la tienda</button>
     </div>
@@ -773,15 +801,15 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
   <div class="pimg-row">
     <div class="pimg-box" id="pImgBox"><span>Sin foto</span></div>
     <div class="pimg-actions">
-      <label class="btn" style="cursor:pointer">📷 Elegir foto<input type="file" id="pImgFile" accept="image/*" hidden data-change="pickProductImage" data-change-a1="@el"></label>
+      <label class="btn" style="cursor:pointer"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#camera"/></svg> Elegir foto<input type="file" id="pImgFile" accept="image/*" hidden data-change="pickProductImage" data-change-a1="@el"></label>
       <button type="button" class="btn" id="pImgDel" data-click="clearProductImage" style="display:none">Quitar</button>
       <small id="pImgMsg" style="color:var(--text-muted)">Una foto por producto. Se reduce sola antes de subir.</small>
     </div>
   </div>
   <div class="fgrid">
     <div class="field"><label>Nombre</label><input id="pName"></div>
-    <div class="field"><label>Código (para el live: 6 letras/números)</label><div style="display:flex;gap:6px"><input id="pLive" maxlength="6" style="flex:1;min-width:0;text-transform:uppercase;letter-spacing:.12em;font-weight:700" autocomplete="off" data-keydown="noEnter"><button type="button" class="btn" data-click="genLiveCode" title="Generar otro código">🎲</button></div></div>
-    <div class="field"><label>Barcode (código de barras)</label><div style="display:flex;gap:6px"><input id="pCode" style="flex:1;min-width:0" data-keydown="noEnter"><button type="button" class="btn" data-click="scanIntoField" data-a1="pCode" title="Escanear con la cámara">📷</button></div></div>
+    <div class="field"><label>Código (para el live: 6 letras/números)</label><div style="display:flex;gap:6px"><input id="pLive" maxlength="6" style="flex:1;min-width:0;text-transform:uppercase;letter-spacing:.12em;font-weight:700" autocomplete="off" data-keydown="noEnter"><button type="button" class="btn" data-click="genLiveCode" title="Generar otro código" aria-label="Generar otro código"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#dices"/></svg></button></div></div>
+    <div class="field"><label>Barcode (código de barras)</label><div style="display:flex;gap:6px"><input id="pCode" style="flex:1;min-width:0" data-keydown="noEnter"><button type="button" class="btn" data-click="scanIntoField" data-a1="pCode" title="Escanear con la cámara" aria-label="Escanear con la cámara"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#camera"/></svg></button></div></div>
     <div class="field"><label>Categoría</label><select id="pCat"></select></div>
     <div class="field"><label>Fecha de compra</label><input id="pDate" type="date"></div>
     <div class="field"><label>Costo</label><input id="pCost" type="number" min="0"></div>
@@ -885,7 +913,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
   </div>
   <div style="display:flex;gap:8px;margin:10px 0"><button class="btn" data-click="exToggle" data-a1="@true">Marcar todo</button><button class="btn" data-click="exToggle" data-a1="@false">Quitar todo</button></div>
   <div id="exChecks"></div>
-  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="exportModal">Cancelar</button><button class="btn primary" id="exGo" data-click="downloadFullExcel">⬇ Descargar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="exportModal">Cancelar</button><button class="btn primary" id="exGo" data-click="downloadFullExcel"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#download"/></svg> Descargar</button></div>
 </div></div>
 
 <!-- MODAL: Aporte a objetivo -->
@@ -919,7 +947,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
 
 <!-- MODAL: Borrado total -->
 <div id="wipeModal" class="modal-backdrop"><div class="modal" style="border: 2px solid var(--danger) !important; max-width: 480px;">
-  <h3 style="color:var(--danger); margin-top:0">⚠️ Confirmar borrado total</h3>
+  <h3 style="color:var(--danger); margin-top:0"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#triangle-alert"/></svg> Confirmar borrado total</h3>
   <p class="note">Para confirmar, escribe <b>exactamente</b> la siguiente frase:</p>
   <p style="font-weight:800; color:var(--danger); background:var(--surface-hover); padding:12px; border-radius:10px; text-align:center; font-size:14px;">Estoy seguro de hacer el borrado</p>
   <div class="field"><label>Escribe la frase exacta para confirmar</label><input id="wipeConfirmText" type="text" placeholder="Estoy seguro de hacer el borrado" autocomplete="off"></div>
@@ -932,7 +960,7 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
 
 <!-- MODAL: Importando JSON -->
 <div id="importModal" class="modal-backdrop"><div class="modal" style="max-width:420px; text-align:center">
-  <h3 style="margin-top:0">⏳ Importando datos…</h3>
+  <h3 style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#hourglass"/></svg> Importando datos…</h3>
   <p class="note">No cierres esta ventana. Puede tardar un poco.</p>
   <p id="importTimer" style="font-weight:800">Tiempo: 0s</p>
 </div></div>
@@ -943,9 +971,9 @@ table.adm:has(td.acts, td > .acts) tbody tr:hover > :last-child { background: co
 <script src="/legal-docs.js?v=2"></script>
 <script src="/wallets.js?v=2"></script>
 <script src="/scanner.js?v=1"></script>
-<script src="/admin.js?v=40"></script>
-<script src="/finance.js?v=3"></script>
-<script src="/admin-theme.js?v=1"></script>
+<script src="/admin.js?v=42"></script>
+<script src="/finance.js?v=4"></script>
+<script src="/admin-theme.js?v=2"></script>
 <script src="/actions.js?v=2"></script>
 <script src="/admin-actions.js?v=1"></script>
 </body>

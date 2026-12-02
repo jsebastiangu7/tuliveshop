@@ -46,6 +46,10 @@ export async function ensureSchema() {
   await pool.query(`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS confirmed BOOLEAN NOT NULL DEFAULT TRUE`);
   // Tienda oculta para los clientes (la maneja el superadministrador)
   await pool.query(`ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE`);
+  // Estilo visual por defecto de la tienda (si el admin no eligió uno en Configuración → Diseño).
+  // Las tiendas que ya existían conservan el cristal líquido; las nuevas nacen con botones planos.
+  await pool.query(`ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS ui_style TEXT NOT NULL DEFAULT 'glass'`);
+  await pool.query(`ALTER TABLE portfolios ALTER COLUMN ui_style SET DEFAULT 'flat'`);
   // Reservas de productos agotados (cola de solicitudes de los clientes)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS reservations (

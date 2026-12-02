@@ -188,7 +188,7 @@ ${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a1
     const editing = FIN.editId ? FIN.exp.find(e => e.id === FIN.editId) : null;
     put('finBody', `
 <div class="panel glass"><h2>${editing ? 'Editar gasto' : 'Registrar gasto'}</h2>${expForm(editing)}
-  <div class="note" style="margin-top:8px">💡 Comisiones de pasarelas y envíos asumidos: regístralos como un gasto mensual general (no por pedido).</div></div>
+  <div class="note" style="margin-top:8px">${ic('lightbulb')} Comisiones de pasarelas y envíos asumidos: regístralos como un gasto mensual general (no por pedido).</div></div>
 <div class="panel glass" style="margin-top:14px">
   <h2>Gastos del periodo</h2>
   <div class="fgrid" style="align-items:end;margin-bottom:10px">
@@ -358,7 +358,7 @@ ${pc.reinvEnabled ? '' : '<div class="panel glass"><b>La reinversión sugerida e
 <div class="grid dashboard-grid" style="margin-top:14px">
   <div class="panel glass"><h2>Sugerida vs real (12 meses)</h2><div id="finChReinv"></div></div>
   <div class="panel glass"><h2>Qué reponer primero (últimos 30 días)</h2>
-    ${rank.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Producto</th><th style="text-align:right">Vendidos</th><th style="text-align:right">Disponibles</th><th style="text-align:right">Alcanza</th><th style="text-align:right">Ganancia unit.</th></tr></thead><tbody>${rank.map(x => `<tr><td><b>${esc(x.p.name)}</b></td><td style="text-align:right">${x.u}</td><td style="text-align:right">${x.av}</td><td style="text-align:right">${x.cover >= 999 ? '—' : (x.cover < 1 ? '< 1 día' : Math.round(x.cover) + ' días')}${x.cover < 14 ? ' 🔴' : ''}</td><td style="text-align:right">${money(x.unit)}</td></tr>`).join('')}</tbody></table></div><div class="note" style="margin-top:6px">🔴 = menos de 14 días de inventario al ritmo actual.</div>` : '<div class="empty">Sin ventas en los últimos 30 días para sugerir.</div>'}
+    ${rank.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Producto</th><th style="text-align:right">Vendidos</th><th style="text-align:right">Disponibles</th><th style="text-align:right">Alcanza</th><th style="text-align:right">Ganancia unit.</th></tr></thead><tbody>${rank.map(x => `<tr><td><b>${esc(x.p.name)}</b></td><td style="text-align:right">${x.u}</td><td style="text-align:right">${x.av}</td><td style="text-align:right">${x.cover >= 999 ? '—' : (x.cover < 1 ? '< 1 día' : Math.round(x.cover) + ' días')}${x.cover < 14 ? ' <span class="dot-red" aria-label="Alerta"></span>' : ''}</td><td style="text-align:right">${money(x.unit)}</td></tr>`).join('')}</tbody></table></div><div class="note" style="margin-top:6px"><span class="dot-red"></span> = menos de 14 días de inventario al ritmo actual.</div>` : '<div class="empty">Sin ventas en los últimos 30 días para sugerir.</div>'}
   </div>
 </div>`);
     chartBars('finChReinv', keys.map(mesLabel), [

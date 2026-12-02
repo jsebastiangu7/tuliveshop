@@ -1358,6 +1358,7 @@ router.get('/settings', async (req: AuthRequest, res: Response) => {
       invoice_config: map.invoice_config ? JSON.parse(map.invoice_config) : null,
       profit_config: map.profit_config ? JSON.parse(map.profit_config) : null,
       theme: parseTheme(map.theme),
+      ui_style: p.ui_style === 'flat' ? 'flat' : 'glass',   // estilo si el tema no trae uno
     });
   } catch (e: any) { serverError(res, e, 'Error del servidor'); }
 });

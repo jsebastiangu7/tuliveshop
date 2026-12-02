@@ -1,3 +1,5 @@
+/** Ícono SVG (public/icons.svg, Lucide). Uso: ic('store') + ' Tienda' */
+const ic = (n) => '<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#' + n + '"/></svg>';
 // Toggle de tema
 function toggleTheme() {
   const html = document.documentElement;
@@ -5,14 +7,14 @@ function toggleTheme() {
   const next = current === 'dark' ? 'light' : 'dark';
   html.setAttribute('data-theme', next);
   localStorage.setItem('theme', next);
-  document.getElementById('themeBtn').textContent = next === 'dark' ? '🌙' : '☀️';
+  document.getElementById('themeBtn').innerHTML = ic(next === 'dark' ? 'moon' : 'sun');
 }
 (function() {
   const saved = localStorage.getItem('theme');
   const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   const theme = saved || (prefersDark ? 'dark' : 'light');
   document.documentElement.setAttribute('data-theme', theme);
-  document.getElementById('themeBtn').textContent = theme === 'dark' ? '🌙' : '☀️';
+  document.getElementById('themeBtn').innerHTML = ic(theme === 'dark' ? 'moon' : 'sun');
 })();
 
 // Gestión de Modales
@@ -65,7 +67,7 @@ function showStorePicker(data) {
   window.__loginData = data;
   closeAllModals();
   document.getElementById('storePickList').innerHTML = data.stores.map((s, i) =>
-    `<button class="btn btn-outline" style="padding:14px;font-size:15px" data-click="pickStore" data-a1="${i}">🏪 ${esc(s.name)}</button>`).join('');
+    `<button class="btn btn-outline" style="padding:14px;font-size:15px" data-click="pickStore" data-a1="${i}">${ic('store')} ${esc(s.name)}</button>`).join('');
   document.getElementById('clientStorePickModal').classList.add('open');
 }
 
@@ -126,7 +128,7 @@ async function loadAvailableStores() {
     list.innerHTML = stores.map(s => `
       <label class="store-checkbox-label">
         <input type="checkbox" name="store" value="${esc(s.slug)}" ${s.slug === pre ? 'checked' : ''}>
-        <span>🏪 ${esc(s.name)}</span>
+        <span>${ic('store')} ${esc(s.name)}</span>
       </label>
     `).join('');
   } catch (e) {

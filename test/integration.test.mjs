@@ -459,3 +459,23 @@ test('política del navegador: código en línea prohibido en todas las páginas
     assert.ok(!/\son[a-z]+=\\?["']/.test(fs.readFileSync(`public/${f}.js`, 'utf8').replace(/\/\/.*$/gm, '')), `${f}.js genera manejadores on…="…"`);
   }
 });
+
+test('estilo visual: las tiendas que ya existían conservan cristal líquido; las nuevas nacen con botones planos', async () => {
+  // Simula una base anterior a la columna ui_style con una tienda existente, y corre la migración real
+  await pool.query(`ALTER TABLE portfolios DROP COLUMN IF EXISTS ui_style`);
+  const { rows: [old] } = await pool.query(`INSERT INTO portfolios (name, slug) VALUES ('Tienda vieja', 'tienda-vieja') RETURNING id`);
+  const env = { ...process.env, DATABASE_URL: '', DB_HOST: dbUrl.hostname, DB_PORT: dbUrl.port || '5432', DB_USER: decodeURIComponent(dbUrl.username), DB_PASSWORD: decodeURIComponent(dbUrl.password), DB_NAME: dbUrl.pathname.slice(1), DB_SSL: 'false' };
+  const code = await new Promise((res) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', '-e', "const m = await import('./src/schema.ts'); await m.ensureSchema(); process.exit(0);"], { env });
+    let out = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d); p.on('close', (c) => { if (c) console.error(out); res(c); });
+  });
+  assert.equal(code, 0);
+  assert.equal(await one(`SELECT ui_style FROM portfolios WHERE id = $1`, [old.id]), 'glass', 'la tienda existente conserva el cristal');
+  // Tienda nueva creada por el superadministrador → plana, y la tienda pública lo informa
+  const r = await call(SUPER, 'POST', '/api/super/portfolios', { name: 'Tienda Nueva Estilo', slug: 'tienda-nueva-estilo', bre_b_key: '@nueva', whatsapp_number: '3001112233' });
+  assert.ok(r.status < 300, JSON.stringify(r.body));
+  assert.equal(await one(`SELECT ui_style FROM portfolios WHERE slug = 'tienda-nueva-estilo'`), 'flat');
+  assert.equal((await call(null, 'GET', '/api/products/config/tienda-nueva-estilo')).body.ui_style, 'flat');
+  assert.equal((await call(null, 'GET', '/api/products/config/tienda-vieja')).body.ui_style, 'glass');
+  assert.ok(['flat', 'glass'].includes((await call(ADMIN, 'GET', '/api/admin/settings')).body.ui_style));
+});

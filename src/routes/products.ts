@@ -85,6 +85,7 @@ router.get('/config/:slug', async (req, res) => {
     bags_label: (st.bags_label || '').trim() || 'Mis bolsitas',
     bags_icon: bagsIcon(st.bags_icon),
     theme: (() => { try { return st.theme ? cleanTheme(JSON.parse(st.theme)) : null; } catch { return null; } })(),
+    ui_style: pf.ui_style === 'flat' ? 'flat' : 'glass',   // estilo si el tema no trae uno
   });
 });
 

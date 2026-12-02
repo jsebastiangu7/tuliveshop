@@ -166,6 +166,10 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 .btn-sm { padding: 8px 14px; font-size: 13px; }
 .user-chip { font: inherit; font-weight: 700; background: none; border: 0; color: var(--text); cursor: pointer; padding: 6px 10px; border-radius: 999px; }
 .user-chip:hover { background: rgba(127,127,127,.15); }
+.user-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 46vw; }
+.user-chip .uname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Pantallas angostas o letra grande: el nombre se ve en «Hola, …»; el botón del perfil queda solo con el ícono */
+@media (max-width: 380px) { .user-chip .uname { display: none; } #storeSwitch { max-width: 42vw !important; } .nav-right { flex-wrap: wrap; gap: 8px; } }
 .bagbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin: 0 0 18px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); }
 .bagbar .info { flex: 1; min-width: 180px; font-size: 14px; }
 .bagbar .info b { font-weight: 800; }
@@ -179,22 +183,27 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
   .hm { display: none; }
   .bolsita { padding: 14px; }
   .bolsita th, .bolsita td { padding: 8px 6px; }
-  .pgrid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .pgrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5em), 1fr)); gap: 10px; }
   header { padding: 12px 16px; }
   .nav-right { width: 100%; justify-content: center; }
   main { padding: 24px 16px 60px; }
 }
+
+/* Íconos */
+h1 .ic, h2 .ic, h3 .ic { color: var(--brand); }
+.pay-done .big { color: var(--warn); line-height: 1; } .pay-done .big.ok { color: var(--ok); }
+.pay-done .big .ic { width: 1em; height: 1em; }
 </style>
-<link rel="stylesheet" href="/theme.css?v=4">
+<link rel="stylesheet" href="/theme.css?v=5">
 <link rel="stylesheet" href="/wallets.css?v=1">
 <script src="/theme.js?v=3"></script>
 </head>
 <body>
 
 <header class="glass">
-  <a href="#" class="brand" data-click="openStorePickerLink" title="Mis tiendas">🛍️ Tu <span>Live Shop</span></a>
+  <a href="#" class="brand" data-click="openStorePickerLink" title="Mis tiendas"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#shopping-bag"/></svg> Tu <span>Live Shop</span></a>
   <div class="nav-right">
-    <button class="theme-toggle" data-click="toggleTheme" title="Cambiar tema" id="themeBtn">🌙</button>
+    <button class="theme-toggle" data-click="toggleTheme" title="Cambiar tema" id="themeBtn"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#moon"/></svg></button>
     <select id="storeSwitch" data-change="switchStoreSelect" title="Cambiar de tienda" style="display:none;max-width:160px;padding:6px 8px;border-radius:10px"></select>
     <button type="button" id="userName" class="user-chip" data-click="openProfile" title="Ver y editar mis datos"></button>
     <button class="btn btn-ghost" data-click="logout">Salir</button>
@@ -204,7 +213,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 <main>
   <section id="view-login" class="view active">
     <div style="max-width:420px;margin:60px auto">
-      <h1 style="text-align:center">🛍️ Mi Bolsita</h1>
+      <h1 style="text-align:center"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#shopping-bag"/></svg> Mi Bolsita</h1>
       <p class="subtitle" style="text-align:center">Accede con tu WhatsApp y PIN</p>
       <form class="panel glass" data-submit="clientLogin" style="display:grid;gap:12px">
         <div class="form-group">
@@ -232,17 +241,17 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
   </section>
 
   <section id="view-dashboard" class="view" style="display:none">
-    <h1 id="storeTitle">🛍️ Tienda</h1>
+    <h1 id="storeTitle"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#store"/></svg> Tienda</h1>
     <p class="subtitle">Hola, <span id="welcomeName"></span>.</p>
     <div class="tabs">
-      <button class="tab active" id="tabBtn-shop" data-click="setTab" data-a1="shop">🛍️ Tienda</button>
+      <button class="tab active" id="tabBtn-shop" data-click="setTab" data-a1="shop"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#store"/></svg> Tienda</button>
       <button class="tab" id="tabBtn-orders" data-click="setTab" data-a1="orders"><span id="bagsIconTxt">🛍️</span> <span id="bagsLabelTxt">Mis bolsitas</span><span class="cnt" id="bagCnt" style="display:none"></span></button>
     </div>
     <div class="bagbar" id="bagBar" style="display:none"></div>
 
     <div id="tab-shop">
       <div class="shop-bar">
-        <input id="shopSearch" type="search" placeholder="🔎 Buscar por nombre o código (ej. KMT472)" data-input="renderCatalog">
+        <input id="shopSearch" type="search" placeholder="Buscar por nombre o código (ej. KMT472)" data-input="renderCatalog">
         <select id="shopCat" data-change="renderCatalog"><option value="">Todas las categorías</option></select>
         <select id="shopSort" data-change="renderCatalog">
           <option value="alpha">Orden: A–Z</option>
@@ -254,7 +263,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
       <div class="shop-count" id="shopCount"></div>
       <div class="pgrid" id="catalog"></div>
       <div id="kitsBox" style="display:none">
-        <h2 style="font-size:18px;margin:6px 0 12px">🎁 Kits</h2>
+        <h2 style="font-size:18px;margin:6px 0 12px"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#gift"/></svg> Kits</h2>
         <div class="pgrid" id="kits"></div>
       </div>
     </div>
@@ -268,7 +277,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 <!-- Modal mis datos -->
 <div class="modal-overlay" id="profileModal" data-click="backdropProfile">
   <div class="modal-box" style="text-align:left">
-    <h3>👤 Mis datos</h3>
+    <h3><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#user"/></svg> Mis datos</h3>
     <p style="color:var(--text-muted);font-size:13px;margin:-6px 0 14px">Se actualizan en todas las tiendas donde estás inscrito.</p>
     <div class="form-group"><label>Nombre completo</label><input id="pfName" maxlength="100"></div>
     <div class="form-group"><label>WhatsApp (tu llave de ingreso)</label><input id="pfWa" readonly style="opacity:.7"></div>
@@ -288,7 +297,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 <!-- Modal cambio de PIN -->
 <div class="modal-overlay" id="storesModal">
   <div class="modal-box" style="text-align:center">
-    <h3>🏪 Mis tiendas</h3>
+    <h3><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#store"/></svg> Mis tiendas</h3>
     <div id="storesView"></div>
     <button class="btn" style="margin-top:14px;width:100%;justify-content:center" data-click="closeStores">Cerrar</button>
   </div>
@@ -301,7 +310,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 
 <div class="modal-overlay" id="pinModal">
   <div class="modal-box">
-    <h3>🔐 Cambia tu PIN</h3>
+    <h3><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#lock"/></svg> Cambia tu PIN</h3>
     <p style="color:var(--text-muted);font-size:14px;margin-bottom:16px">Por seguridad, debes crear un nuevo PIN antes de continuar.</p>
     <form data-submit="changePin">
       <div class="form-group">
@@ -324,6 +333,6 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 
 <script src="/wallets.js?v=2"></script>
 <script src="/client-invoice.js?v=2"></script>
-<script src="/client.js?v=2"></script>
+<script src="/client.js?v=3"></script>
 </body>
 </html>

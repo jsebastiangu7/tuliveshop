@@ -12,7 +12,7 @@ const put = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
 const money = (n) => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(n) || 0);
 /** Fecha AAAA-MM-DD (sin hora) → dd-mm-aaaa */
 /** Ícono SVG del set del panel (public/icons.svg, Lucide). Uso: ic('camera') + ' Escanear' */
-const ic = (n) => '<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=1#' + n + '"/></svg>';
+const ic = (n) => '<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#' + n + '"/></svg>';
 const fmtDMY = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
 /** dd-mm-aaaa (o dd/mm/aaaa) → AAAA-MM-DD; '' si no es válida */
 const parseDMY = (v) => { const m = String(v || '').trim().match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/); if (!m) return ''; const d = +m[1], mo = +m[2], y = +m[3]; const t = new Date(Date.UTC(y, mo - 1, d)); return (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d) ? y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0') : ''; };

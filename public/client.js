@@ -1,3 +1,5 @@
+/** Ícono SVG (public/icons.svg, Lucide). Uso: ic('store') + ' Tienda' */
+const ic = (n) => '<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=2#' + n + '"/></svg>';
 let token = localStorage.getItem('pk_token') || '';
 let user = JSON.parse(localStorage.getItem('pk_user') || 'null');
 let slug = new URLSearchParams(location.search).get('t') || localStorage.getItem('pk_slug') || 'ttshop';
@@ -46,7 +48,7 @@ function init() {
   const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   const theme = saved || (prefersDark ? 'dark' : 'light');
   document.documentElement.setAttribute('data-theme', theme);
-  $('themeBtn').textContent = theme === 'dark' ? '🌙' : '☀️';
+  $('themeBtn').innerHTML = ic(theme === 'dark' ? 'moon' : 'sun');
 
   if (user && token) showDashboard();
   else showLogin();
@@ -59,11 +61,11 @@ function showLogin() {
 function showDashboard() {
   $('view-login').style.display = 'none';
   $('view-dashboard').style.display = 'block';
-  $('userName').textContent = '👋 ' + (user.name || 'Cliente');
+  $('userName').innerHTML = ic('user') + '<span class="uname">' + escH(user.name || 'Cliente') + '</span>';
   renderStoreSwitch();
   $('welcomeName').textContent = user.name || 'Cliente';
   const cur = myStores().find(x => x.slug === slug);
-  $('storeTitle').textContent = '🛍️ ' + (cur && cur.name && cur.name !== cur.slug ? cur.name : 'Tienda');
+  $('storeTitle').innerHTML = ic('store') + ' ' + escH(cur && cur.name && cur.name !== cur.slug ? cur.name : 'Tienda');
   loadCfg();
   loadCatalog();
   loadOrders();
@@ -100,7 +102,7 @@ function myStores() {
 function openStorePicker() {
   const st = myStores();
   $('storesView').innerHTML = '<p style="color:var(--text-muted);margin-bottom:12px">Elige la tienda a la que quieres entrar:</p>' +
-    st.map(s => `<button class="btn ${s.slug === slug ? 'btn-primary' : 'btn-ghost'}" style="width:100%;justify-content:center;margin-bottom:8px" data-click="switchStore" data-a1="${escH(s.slug)}">🏪 ${escH(s.name)}${s.slug === slug ? ' (actual)' : ''}</button>`).join('') +
+    st.map(s => `<button class="btn ${s.slug === slug ? 'btn-primary' : 'btn-ghost'}" style="width:100%;justify-content:center;margin-bottom:8px" data-click="switchStore" data-a1="${escH(s.slug)}">${ic('store')} ${escH(s.name)}${s.slug === slug ? ' (actual)' : ''}</button>`).join('') +
     '<button class="btn btn-ghost" style="width:100%;justify-content:center;margin-top:6px;border:1px dashed var(--border)" data-click="showNewStores">➕ Registrarme en una nueva tienda</button>';
   $('storesModal').classList.add('open');
 }
@@ -112,7 +114,7 @@ async function showNewStores() {
     const free = all.filter(p => !mine.has(p.slug));
     $('storesView').innerHTML = free.length
       ? '<p style="color:var(--text-muted);margin-bottom:10px">Marca las tiendas donde quieres comprar:</p><div style="text-align:left;max-height:260px;overflow:auto;margin-bottom:12px">' +
-        free.map(p => `<label style="display:flex;gap:10px;align-items:center;padding:8px 4px"><input type="checkbox" class="nsChk" value="${escH(p.slug)}"> 🏪 ${escH(p.name)}</label>`).join('') +
+        free.map(p => `<label style="display:flex;gap:10px;align-items:center;padding:8px 4px"><input type="checkbox" class="nsChk" value="${escH(p.slug)}"> ${ic('store')} ${escH(p.name)}</label>`).join('') +
         '</div><div id="nsErr" style="color:var(--danger);font-size:13px;min-height:18px"></div><button class="btn btn-primary" style="width:100%;justify-content:center" data-click="addNewStores">Registrarme</button>' +
         '<button class="link-text" style="background:none;border:0;color:var(--brand);margin-top:10px;cursor:pointer" data-click="openStorePicker">← Volver</button>'
       : '<p style="color:var(--text-muted)">Ya estás inscrito en todas las tiendas disponibles. ✔</p><button class="link-text" style="background:none;border:0;color:var(--brand);margin-top:10px;cursor:pointer" data-click="openStorePicker">← Volver</button>';
@@ -137,7 +139,7 @@ function getStores() { try { return JSON.parse(localStorage.getItem('pk_stores')
 function renderStoreSwitch() {
   const stores = getStores(), sel = $('storeSwitch');
   if (!sel || stores.length < 2) return;
-  sel.innerHTML = stores.map(s => `<option value="${String(s.slug).replace(/"/g, '&quot;')}" ${s.slug === slug ? 'selected' : ''}>🏪 ${String(s.name).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</option>`).join('');
+  sel.innerHTML = stores.map(s => `<option value="${String(s.slug).replace(/"/g, '&quot;')}" ${s.slug === slug ? 'selected' : ''}>${String(s.name).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</option>`).join('');
   sel.style.display = '';
 }
 function switchStore(newSlug) {
@@ -207,7 +209,7 @@ function renderCatalog() {
   const ks = KITS.filter(k => Number(k.available) > 0);
   $('kitsBox').style.display = ks.length ? 'block' : 'none';
   $('kits').innerHTML = ks.map(k => `<div class="pcard">
-      <div class="cat">Kit</div><div class="name">🎁 ${escH(k.name)}</div>
+      <div class="cat">Kit</div><div class="name">${ic('gift')} ${escH(k.name)}</div>
       <div class="comp">${(k.components || []).map(c => Number(c.quantity) + '× ' + escH(c.product_name)).join(' · ')}</div>
       <div class="price">${money(k.price)}</div>
       <div class="stock ${Number(k.available) <= 2 ? 'low' : ''}">Disponibles: ${Number(k.available)}</div>
@@ -300,10 +302,10 @@ async function openPay(orderId) {
   const o = ORDERS.find(x => x.id === orderId); if (!o) return;
   PAY = { o, cfg: null };
   if (o.status === 'pending_confirm') return openResend(o);
-  $('payBody').innerHTML = '<h3>💸 Reportar pago</h3><p style="color:var(--text-muted)">Cargando datos de la tienda…</p>';
+  $('payBody').innerHTML = '<h3>' + ic('banknote') + ' Reportar pago</h3><p style="color:var(--text-muted)">Cargando datos de la tienda…</p>';
   $('payModal').classList.add('open');
   try { PAY.cfg = await api('/api/products/config/' + encodeURIComponent(slug)); }
-  catch (e) { $('payBody').innerHTML = `<h3>💸 Reportar pago</h3><div class="pay-warn">⚠ ${escH(e.message)}</div><div class="modal-actions"><button class="btn btn-ghost" data-click="closePay">Cerrar</button></div>`; return; }
+  catch (e) { $('payBody').innerHTML = `<h3>${ic('banknote')} Reportar pago</h3><div class="pay-warn">⚠ ${escH(e.message)}</div><div class="modal-actions"><button class="btn btn-ghost" data-click="closePay">Cerrar</button></div>`; return; }
   renderPay();
 }
 function renderPay() {
@@ -312,7 +314,7 @@ function renderPay() {
   const warn = (!key ? '<div class="pay-warn">⚠ La tienda aún no configuró su medio de pago. Escríbele por otro medio.</div>' : '') +
                (!wa ? '<div class="pay-warn">⚠ La tienda aún no configuró su WhatsApp.</div>' : '');
   $('payBody').innerHTML = `
-    <h3>💸 Reportar pago · ${escH(o.order_number)}</h3>
+    <h3>${ic('banknote')} Reportar pago · ${escH(o.order_number)}</h3>
     <div class="pay-sum"><div>Total<b>${money(o.total)}</b></div><div>Abonado<b>${money(o.paid)}</b></div><div class="saldo">Saldo<b>${money(o.balance)}</b></div></div>
     ${warn}
     <div class="pay-step"><span class="n">1</span><div style="flex:1;min-width:0">Transfiere por <b>${escH(wl ? wl.name : 'billetera')}</b> a <b>${escH(cfg.name || 'la tienda')}</b>:
@@ -334,7 +336,7 @@ async function submitPay() {
     const r = await api('/api/orders/' + PAY.o.id + '/separar', { method: 'POST', body: { amount } });
     if (!r.whatsapp_link) throw new Error('La tienda no tiene WhatsApp configurado');
     const w = window.open(r.whatsapp_link, '_blank');   // puede bloquearse tras el await: por eso el enlace queda visible abajo
-    $('payBody').innerHTML = `<div class="pay-done"><div class="big">✅</div>
+    $('payBody').innerHTML = `<div class="pay-done"><div class="big ok">${ic('circle-check')}</div>
       <h3>Reporte registrado</h3>
       <p style="color:var(--text-muted);font-size:14px;line-height:1.5">Reportaste <b style="color:var(--text)">${money(amount)}</b>. Falta un paso: <b style="color:var(--text)">envía el mensaje por WhatsApp y adjunta la captura del comprobante</b>. Sin el soporte la tienda no puede aprobarlo.</p>
       <div class="modal-actions" style="flex-direction:column">
@@ -376,9 +378,9 @@ function renderBagBar(cur) {
   const n = (cur.items || []).reduce((a, i) => a + Number(i.quantity), 0);
   const pending = cur.status === 'pending_confirm';
   const canPay = !pending && ['draft', 'apartada'].includes(cur.status) && Number(cur.balance) > 0;
-  b.innerHTML = `<div class="info">${bagsIcon() ? bagsIcon() + ' ' : ''}<b>${escH(cur.order_number)}</b> · ${n} producto${n === 1 ? '' : 's'} · Saldo <span class="saldo">${money(cur.balance)}</span>${pending ? ' · <span style="color:var(--warn);font-weight:700">⏳ pago en revisión</span>' : ''}</div>` +
-    (pending ? `<button class="btn btn-wa btn-sm" data-click="openPay" data-a1="${escH(cur.id)}">📎 Reenviar comprobante</button>`
-      : canPay ? `<button class="btn btn-wa btn-sm" data-click="openPay" data-a1="${escH(cur.id)}">💸 Reportar pago</button>` : '') +
+  b.innerHTML = `<div class="info">${bagsIcon() ? bagsIcon() + ' ' : ''}<b>${escH(cur.order_number)}</b> · ${n} producto${n === 1 ? '' : 's'} · Saldo <span class="saldo">${money(cur.balance)}</span>${pending ? ' · <span style="color:var(--warn);font-weight:700">' + ic('clock') + ' pago en revisión</span>' : ''}</div>` +
+    (pending ? `<button class="btn btn-wa btn-sm" data-click="openPay" data-a1="${escH(cur.id)}">${ic('paperclip')} Reenviar comprobante</button>`
+      : canPay ? `<button class="btn btn-wa btn-sm" data-click="openPay" data-a1="${escH(cur.id)}">${ic('banknote')} Reportar pago</button>` : '') +
     `<button class="btn btn-ghost btn-sm" data-click="setTab" data-a1="orders">Ver ${escH(bagsLabel().toLowerCase())}</button>`;
   b.style.display = 'flex';
 }
@@ -394,11 +396,11 @@ function orderActions(o) {
   const shipTitle = sent ? 'Esta bolsita ya fue enviada' : closed ? 'Bolsita cerrada' : canShip ? 'Pedir el envío por WhatsApp' : 'Disponible cuando la bolsita esté totalmente pagada';
   const reportTitle = canReport ? (pending ? 'Reenviar el comprobante a la tienda' : 'Reportar un pago') : 'Sin saldo pendiente';
   return `<div class="bolsita-actions">
-    ${pending ? '<span class="review">⏳ Tu pago está en revisión</span>' : ''}
-    <button class="btn btn-wa btn-sm" ${canReport ? '' : 'disabled'} title="${reportTitle}" data-click="openPay" data-a1="${escH(id)}">${pending ? '📎 Reenviar comprobante' : '💸 Reportar pago'}</button>
-    <button class="btn btn-ghost btn-sm" ${total > 0 ? '' : 'disabled'} data-click="clientInvoice" data-a1="${escH(id)}">🧾 Generar factura</button>
-    <button class="btn btn-ghost btn-sm" ${canShip ? '' : 'disabled'} title="${shipTitle}" data-click="waAction" data-a1="${escH(id)}" data-a2="shipping">${sent ? '✅ Enviada' : '📦 Solicitar envío'}</button>
-    <button class="btn btn-ghost btn-sm" data-click="waAction" data-a1="${escH(id)}" data-a2="help">💬 Ayuda</button>
+    ${pending ? '<span class="review">' + ic('clock') + ' Tu pago está en revisión</span>' : ''}
+    <button class="btn btn-wa btn-sm" ${canReport ? '' : 'disabled'} title="${reportTitle}" data-click="openPay" data-a1="${escH(id)}">${pending ? ic('paperclip') + ' Reenviar comprobante' : ic('banknote') + ' Reportar pago'}</button>
+    <button class="btn btn-ghost btn-sm" ${total > 0 ? '' : 'disabled'} data-click="clientInvoice" data-a1="${escH(id)}">${ic('receipt')} Generar factura</button>
+    <button class="btn btn-ghost btn-sm" ${canShip ? '' : 'disabled'} title="${shipTitle}" data-click="waAction" data-a1="${escH(id)}" data-a2="shipping">${sent ? ic('circle-check') + ' Enviada' : ic('package') + ' Solicitar envío'}</button>
+    <button class="btn btn-ghost btn-sm" data-click="waAction" data-a1="${escH(id)}" data-a2="help">${ic('message-square')} Ayuda</button>
   </div>`;
 }
 
@@ -415,11 +417,11 @@ async function waAction(orderId, kind, btn) {
 
 // Pago ya reportado: vuelve a abrir WhatsApp con el mismo mensaje para enviar el comprobante
 async function openResend(o) {
-  $('payBody').innerHTML = '<h3>📎 Reenviar comprobante</h3><p style="color:var(--text-muted)">Cargando…</p>';
+  $('payBody').innerHTML = '<h3>' + ic('paperclip') + ' Reenviar comprobante</h3><p style="color:var(--text-muted)">Cargando…</p>';
   $('payModal').classList.add('open');
   try {
     const r = await api('/api/orders/' + encodeURIComponent(o.id) + '/report-link');
-    $('payBody').innerHTML = `<div class="pay-done"><div class="big">⏳</div>
+    $('payBody').innerHTML = `<div class="pay-done"><div class="big">${ic('clock')}</div>
       <h3>Pago en revisión · ${escH(o.order_number)}</h3>
       <p style="color:var(--text-muted);font-size:14px;line-height:1.5">Reportaste <b style="color:var(--text)">${money(r.amount)}</b>. La tienda lo aprobará cuando reciba tu <b style="color:var(--text)">comprobante por WhatsApp</b>. Si aún no lo enviaste, hazlo ahora.</p>
       <div class="modal-actions" style="flex-direction:column">
@@ -427,7 +429,7 @@ async function openResend(o) {
         <button type="button" class="btn btn-ghost" data-click="closePay">Cerrar</button>
       </div></div>`;
   } catch (e) {
-    $('payBody').innerHTML = `<h3>📎 Reenviar comprobante</h3><div class="pay-warn">⚠ ${escH(e.message)}</div><div class="modal-actions"><button class="btn btn-ghost" data-click="closePay">Cerrar</button></div>`;
+    $('payBody').innerHTML = `<h3>${ic('paperclip')} Reenviar comprobante</h3><div class="pay-warn">⚠ ${escH(e.message)}</div><div class="modal-actions"><button class="btn btn-ghost" data-click="closePay">Cerrar</button></div>`;
   }
 }
 
@@ -450,7 +452,7 @@ async function saveProfile() {
     const stores = getStores();
     stores.forEach(st => { st.user = { ...st.user, name: r.user.name, email: r.user.email, city: r.user.city, address: r.user.address }; });
     if (stores.length) localStorage.setItem('pk_stores', JSON.stringify(stores));
-    $('userName').textContent = '👋 ' + user.name; $('welcomeName').textContent = user.name;
+    $('userName').innerHTML = ic('user') + '<span class="uname">' + escH(user.name) + '</span>'; $('welcomeName').textContent = user.name;
     closeProfile(); toast('✔ Datos actualizados en ' + r.stores_updated + ' tienda' + (r.stores_updated === 1 ? '' : 's'));
   } catch (e) { $('pfErr').textContent = e.message; }
   finally { btn.disabled = false; }
@@ -480,7 +482,7 @@ function toggleTheme() {
   const next = current === 'dark' ? 'light' : 'dark';
   html.setAttribute('data-theme', next);
   localStorage.setItem('theme', next);
-  $('themeBtn').textContent = next === 'dark' ? '🌙' : '☀️';
+  $('themeBtn').innerHTML = ic(next === 'dark' ? 'moon' : 'sun');
 }
 
 init();

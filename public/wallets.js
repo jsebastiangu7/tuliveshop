@@ -8,9 +8,18 @@
   function walletLogo(id, name, size) {
     size = size || 44;
     return '<span class="wlogo" style="width:' + size + 'px;height:' + size + 'px">' +
-      '<img src="/img/wallets/' + esc(id) + '.png?v=1" alt="' + esc(name) + '" loading="lazy" ' +
-      'onerror="this.parentNode.classList.add(\'nologo\');this.parentNode.setAttribute(\'data-n\',this.alt.slice(0,2));this.remove()"></span>';
+      '<img src="/img/wallets/' + esc(id) + '.png?v=1" alt="' + esc(name) + '" loading="lazy"></span>';
   }
+
+  // Logo que no carga → insignia con las iniciales. Un solo detector (fase de captura: el evento «error»
+  // de una imagen no sube por el DOM), en vez de onerror="..." en el HTML (la política de seguridad lo bloquea).
+  document.addEventListener('error', function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.parentNode || !img.parentNode.classList || !img.parentNode.classList.contains('wlogo')) return;
+    img.parentNode.classList.add('nologo');
+    img.parentNode.setAttribute('data-n', (img.alt || '').slice(0, 2));
+    img.remove();
+  }, true);
 
   async function loadCatalog() {
     if (cache) return cache;

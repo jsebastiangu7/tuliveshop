@@ -51,7 +51,7 @@ async function seed() {
   const { rowCount: superNew } = await pool.query(
     `INSERT INTO users (role, email, password_hash, name, status, must_change_password)
      VALUES ('super_admin', $1, $2, 'Super Administrador', 'Activo', TRUE)
-     ON CONFLICT (email) WHERE role IN ('admin', 'super_admin') DO NOTHING`,
+     ON CONFLICT (email) WHERE role IN ('admin','super_admin') AND email IS NOT NULL DO NOTHING`,
     [superEmail, await bcrypt.hash(sp.value, 10)]);
   console.log(superNew ? `✅ Super Admin creado: ${superEmail}` : `ℹ️  Super Admin ya existía (contraseña intacta): ${superEmail}`);
 
@@ -60,7 +60,7 @@ async function seed() {
   const { rowCount: adminNew } = await pool.query(
     `INSERT INTO users (portfolio_id, role, email, password_hash, whatsapp, name, status, must_change_password)
      VALUES ($1, 'admin', $2, $3, $4, 'Administradora', 'Activo', TRUE)
-     ON CONFLICT (email) WHERE role IN ('admin', 'super_admin') DO NOTHING`,
+     ON CONFLICT (email) WHERE role IN ('admin','super_admin') AND email IS NOT NULL DO NOTHING`,
     [pf.id, adminEmail, await bcrypt.hash(ap.value, 10), whatsapp.replace(/\D/g, '')]);
   console.log(adminNew ? `✅ Admin creada: ${adminEmail}` : `ℹ️  Admin ya existía (contraseña intacta): ${adminEmail}`);
 

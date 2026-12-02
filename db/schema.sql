@@ -5,8 +5,8 @@
 --   Reemplázalo por el de producción ejecutando:  npm run db:dump-schema
 --   (genera db/schema.prod.sql con pg_dump; súbelo al repositorio).
 --
--- Seguro de ejecutar sobre una base existente: solo usa CREATE TABLE IF NOT EXISTS y todas las
--- restricciones van dentro de cada tabla, así que si la tabla ya existe NO se toca nada.
+-- Solo se aplica en una base VACÍA (sin tabla `users`): src/schema.ts lo omite en una base existente,
+-- así producción nunca recibe índices duplicados con otros nombres.
 -- Se ejecuta al arrancar (src/schema.ts) ANTES de los cambios incrementales de ensureSchema().
 -- Columnas agregadas después (hidden, image_url, live_code, confirmed…) NO van aquí: las agrega ensureSchema().
 -- ═══════════════════════════════════════════════════════════════════════════════
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS portfolios (
 );
 
 -- Un cliente tiene UNA fila por tienda (mismo WhatsApp, mismo correo). Por eso el correo único aplica
--- solo al personal (admin / super_admin): `ON CONFLICT (email) WHERE role IN (...)` en src/seed.ts.
+-- solo al personal (admin / super_admin): índice users_email_admin_unique al final y ON CONFLICT en src/seed.ts.
 CREATE TABLE IF NOT EXISTS users (
   id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   portfolio_id         UUID REFERENCES portfolios(id) ON DELETE CASCADE,
@@ -192,8 +192,13 @@ CREATE TABLE IF NOT EXISTS donations (
 );
 
 -- Índices de la instalación nueva (con nombre propio: en producción no chocan con los existentes)
-CREATE UNIQUE INDEX IF NOT EXISTS base_users_staff_email_uq ON users (email) WHERE role IN ('admin', 'super_admin');
-CREATE INDEX IF NOT EXISTS base_users_whatsapp_idx ON users (whatsapp) WHERE role = 'client';
+-- users: mismos nombres y definiciones que producción (Neon, pg_indexes verificado 2026-12-02).
+-- El correo es único SOLO entre administradores; un cliente repite su correo en cada tienda.
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_admin_unique ON users (email)
+  WHERE role IN ('admin', 'super_admin') AND email IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_users_portfolio ON users (portfolio_id);
+CREATE INDEX IF NOT EXISTS idx_users_whatsapp ON users (whatsapp);
+CREATE INDEX IF NOT EXISTS idx_users_client_email ON users (portfolio_id, LOWER(email)) WHERE role = 'client';
 CREATE INDEX IF NOT EXISTS base_orders_portfolio_idx ON orders (portfolio_id, status);
 CREATE INDEX IF NOT EXISTS base_orders_client_idx ON orders (client_id);
 CREATE INDEX IF NOT EXISTS base_order_items_order_idx ON order_items (order_id);

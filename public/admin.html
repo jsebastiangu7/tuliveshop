@@ -621,7 +621,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <!-- CONFIGURACIÓN -->
   <section id="view-config" class="view">
     <h1>Configuración</h1>
-    <p class="note">Apariencia, modo cristiano, factura, pagos, contacto y voz de alertas.</p>
+    <p class="note">Apariencia, modo cristiano, ventas al por mayor, factura, pagos, contacto y voz de alertas.</p>
     <div class="panel glass">
       <h2>Apariencia</h2>
       <div class="fgrid">
@@ -646,6 +646,16 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
       <h2>Modo cristiano</h2>
       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gChristian" onchange="saveChristianMode()"> Habilitar modo cristiano (diezmos y ofrendas)</label>
       <p class="note" style="margin-top:6px">Al habilitarlo aparece la sección «Diezmos y ofrendas» en Finanzas, donde se configuran porcentajes y entregas.</p>
+    </div>
+    <div class="panel glass" id="wsPanel">
+      <h2>Ventas al por mayor</h2>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gWholesale" onchange="toggleWholesale()"> Vender al por mayor</label>
+      <p class="note" style="margin-top:6px">Esta opción permite a tus clientes agregar más de 10 unidades de un mismo producto.</p>
+      <div class="fgrid" style="margin-top:10px">
+        <div class="field"><label>Máximo de unidades por producto y cliente (sin pagar)</label><input id="gMaxQty" type="number" min="1" max="10" step="1" inputmode="numeric" title="Evita que una sola cuenta aparte todo el inventario sin pagar"></div>
+      </div>
+      <p class="note" id="wsHint" style="margin:6px 0 0"></p>
+      <div class="actions" style="margin-top:12px"><button class="btn primary" onclick="saveMaxQty()">Guardar máximo</button></div>
     </div>
     <div class="panel glass">
       <h2>Datos de la factura</h2>
@@ -684,7 +694,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
         <div class="field"><label>WhatsApp (con código de país)</label><input id="gWa"></div>
         <div class="field"><label>Abono mínimo (COP)</label><input id="gMin" type="number" min="0"></div>
         <div class="field"><label>Horas que se aparta una bolsita sin abono</label><input id="gHold" type="number" min="1" max="48" title="Pasado este tiempo sin abono, la bolsita vence y su stock se libera (1 a 48 horas)"></div>
-        <div class="field"><label>Máx. unidades por producto y cliente sin pagar (0 = sin límite)</label><input id="gMaxQty" type="number" min="0" title="Evita que una sola cuenta aparte todo el inventario sin pagar"></div>
         <div class="field"><label>Iniciales numeración</label><input id="gPrefix" maxlength="6" style="text-transform:uppercase"></div>
         <div class="field"><label>Número de inicio</label><input id="gStart" type="number" min="1"></div>
         <div class="field"><label>Dígitos</label><input id="gDigits" type="number" min="3" max="8"></div>

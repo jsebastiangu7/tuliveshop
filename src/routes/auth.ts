@@ -14,12 +14,20 @@ const router = Router();
 
 const sign = (u: any) => signSession(u);
 
+/** TLS implícito: SMTP_SECURE=true/false manda; si no está definida, se mantiene lo de antes (todo menos 587). */
+export function smtpSecure(env: NodeJS.ProcessEnv = process.env) {
+  const v = (env.SMTP_SECURE || '').trim().toLowerCase();
+  if (v === 'true') return true;
+  if (v === 'false') return false;
+  return (Number(env.SMTP_PORT) || 465) !== 587;
+}
+
 function mailer() {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
   if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) return null;
   return nodemailer.createTransport({
     host: SMTP_HOST, port: Number(SMTP_PORT) || 465,
-    secure: Number(SMTP_PORT) !== 587, auth: { user: SMTP_USER, pass: SMTP_PASS },
+    secure: smtpSecure(), auth: { user: SMTP_USER, pass: SMTP_PASS },
   });
 }
 
@@ -41,7 +49,7 @@ router.post('/admin/login', validate(adminLoginSchema), async (req: Request, res
   try {
     const { email, password } = req.body;
     const { rows: [user] } = await pool.query(
-      `SELECT * FROM users WHERE email=$1 AND role IN ('admin','super_admin') AND status='Activo'`,
+      `SELECT * FROM users WHERE LOWER(email)=$1 AND role IN ('admin','super_admin') AND status='Activo'`,
       [String(email).toLowerCase().trim()]);
     
     if (!user || !(await bcrypt.compare(password, user.password_hash)))

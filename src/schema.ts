@@ -3,11 +3,14 @@ import path from 'node:path';
 import { pool } from './db.js';
 
 /**
- * Tablas base (db/schema.sql). En una base vacía crea todo; en una existente no cambia nada
- * (solo CREATE ... IF NOT EXISTS). Si falla, se avisa y se sigue con los cambios incrementales.
+ * Tablas base (db/schema.sql), SOLO en una base vacía (sin tabla `users`). En una base existente
+ * (producción) no se ejecuta: sus índices tienen otros nombres y se crearían duplicados.
+ * Si falla, se avisa y se sigue con los cambios incrementales.
  */
 async function ensureBaseTables() {
   try {
+    const { rows: [r] } = await pool.query(`SELECT to_regclass('users') IS NOT NULL AS ok`);
+    if (r?.ok) return;
     const sql = await readFile(path.join(process.cwd(), 'db', 'schema.sql'), 'utf8');
     await pool.query(sql);
   } catch (e: any) {

@@ -102,8 +102,12 @@ export async function expireStaleDrafts(db: Queryable = pool): Promise<string[]>
 
 /** Horas que una bolsita en borrador aparta el stock sin abono (configurable por tienda: 1 a 48; por defecto 12). */
 export const DEFAULT_HOLD_HOURS = 12;
-/** Unidades máximas de un mismo producto/kit que un cliente puede tener SIN PAGAR (0 = sin límite; por defecto 10). */
+/**
+ * Unidades máximas de un mismo producto/kit que un cliente puede tener SIN PAGAR (por defecto 10).
+ * Venta normal: de 1 a 10. Con «Vender al por mayor» (setting wholesale_enabled): cualquier número; 0 = sin límite.
+ */
 export const DEFAULT_MAX_QTY_PER_CLIENT = 10;
+export const RETAIL_MAX_QTY = 10;
 
 export const cleanHoldHours = (v: unknown) => Math.min(48, Math.max(1, Math.floor(Number(v)) || DEFAULT_HOLD_HOURS));
 export const cleanMaxQty = (v: unknown) => {
@@ -111,15 +115,25 @@ export const cleanMaxQty = (v: unknown) => {
   return Number.isFinite(n) && n >= 0 ? Math.min(100000, n) : DEFAULT_MAX_QTY_PER_CLIENT;
 };
 
+/** Venta normal (sin «Vender al por mayor»): de 1 a 10; cualquier otro valor guardado (0 o más de 10) vuelve a 10. */
+export const cleanRetailMaxQty = (v: unknown) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n >= 1 ? Math.min(RETAIL_MAX_QTY, n) : RETAIL_MAX_QTY;
+};
+
 /** Reglas de bolsitas de una tienda (con sus valores por defecto si la tienda no las ha configurado). */
 export async function draftRules(portfolioId: string, db: Queryable = pool) {
   const { rows } = await db.query(
-    `SELECT key, value FROM settings WHERE portfolio_id = $1 AND key IN ('draft_hold_hours', 'max_qty_per_client')`, [portfolioId]);
+    `SELECT key, value FROM settings WHERE portfolio_id = $1 AND key IN ('draft_hold_hours', 'max_qty_per_client', 'wholesale_enabled')`, [portfolioId]);
   const m: Record<string, string> = {};
   rows.forEach((r: any) => { m[r.key] = r.value; });
+  const wholesale = m.wholesale_enabled === 'true';
+  const stored = m.max_qty_per_client;
   return {
     holdHours: m.draft_hold_hours !== undefined ? cleanHoldHours(m.draft_hold_hours) : DEFAULT_HOLD_HOURS,
-    maxQtyPerClient: m.max_qty_per_client !== undefined ? cleanMaxQty(m.max_qty_per_client) : DEFAULT_MAX_QTY_PER_CLIENT,
+    wholesale,
+    // Límite efectivo: al desactivar la venta al por mayor vuelve a máximo 10 (el valor guardado se conserva para cuando se reactive)
+    maxQtyPerClient: stored === undefined ? DEFAULT_MAX_QTY_PER_CLIENT : wholesale ? cleanMaxQty(stored) : cleanRetailMaxQty(stored),
   };
 }
 

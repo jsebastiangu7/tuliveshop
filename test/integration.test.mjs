@@ -111,18 +111,53 @@ test('límite de unidades por cliente y plazo configurable', async () => {
   assert.equal(r.status, 409);
   assert.match(r.body.error, /máximo 10/);
 
-  await call(ADMIN, 'PUT', '/api/admin/settings', { max_qty_per_client: 0, draft_hold_hours: 3 });
-  const cfg = await call(ADMIN, 'GET', '/api/admin/settings');
-  assert.equal(cfg.body.max_qty_per_client, 0);
-  assert.equal(cfg.body.draft_hold_hours, 3);
+  // Venta normal: el máximo es de 1 a 10; más (o 0 = sin límite) exige «Vender al por mayor», sin guardar nada a medias
+  let cfg = await call(ADMIN, 'GET', '/api/admin/settings');
+  assert.equal(cfg.body.wholesale_enabled, false);
+  assert.equal(cfg.body.max_qty_per_client, 10);
+  for (const max_qty_per_client of [0, 11, 50]) {
+    r = await call(ADMIN, 'PUT', '/api/admin/settings', { max_qty_per_client, draft_hold_hours: 3 });
+    assert.equal(r.status, 400, `sin al por mayor no acepta ${max_qty_per_client}`);
+    assert.match(r.body.error, /Vender al por mayor/);
+  }
+  assert.equal((await call(ADMIN, 'PUT', '/api/admin/settings', { max_qty_per_client: 2.5 })).status, 400);
+  assert.equal((await call(ADMIN, 'PUT', '/api/admin/settings', { wholesale_enabled: 'sí' })).status, 400);
+  assert.equal((await call(ADMIN, 'GET', '/api/admin/settings')).body.draft_hold_hours, 12, 'un PUT rechazado no guarda nada');
+
+  // Al por mayor: máximo propio; la tienda B no se ve afectada
+  r = await call(ADMIN, 'PUT', '/api/admin/settings', { wholesale_enabled: true, max_qty_per_client: 12, draft_hold_hours: 3 });
+  assert.equal(r.status, 200, r.body.error);
+  cfg = await call(ADMIN, 'GET', '/api/admin/settings');
+  assert.deepEqual([cfg.body.wholesale_enabled, cfg.body.max_qty_per_client, cfg.body.draft_hold_hours], [true, 12, 3]);
+  assert.deepEqual([(await call(ADMIN_B, 'GET', '/api/admin/settings')).body.wholesale_enabled], [false]);
   r = await call(C1, 'POST', `/api/orders/${o.body.id}/items`, { product_id: PROD, quantity: 2 });
-  assert.equal(r.status, 200, 'con límite 0 no hay tope');
+  assert.equal(r.status, 200, 'al por mayor: 12 unidades');
+  r = await call(C1, 'POST', `/api/orders/${o.body.id}/items`, { product_id: PROD, quantity: 1 });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /máximo 12/);
   assert.equal(Number(await one(`SELECT round(extract(epoch FROM expires_at - now()) / 3600) FROM orders WHERE id = $1`, [o.body.id])), 3);
-  await call(ADMIN, 'PUT', '/api/admin/settings', { max_qty_per_client: 10, draft_hold_hours: 12 });
+
+  // Desactivar: vuelve a máximo 10 aunque el guardado sea 12, y al reactivar recupera el 12
+  assert.equal((await call(ADMIN, 'PUT', '/api/admin/settings', { wholesale_enabled: false })).status, 200);
+  assert.equal((await call(ADMIN, 'GET', '/api/admin/settings')).body.max_qty_per_client, 10);
+  assert.equal((await call(ADMIN, 'PUT', '/api/admin/settings', { wholesale_enabled: true })).status, 200);
+  assert.equal((await call(ADMIN, 'GET', '/api/admin/settings')).body.max_qty_per_client, 12);
+
+  // Al por mayor sin límite (0)
+  assert.equal((await call(ADMIN, 'PUT', '/api/admin/settings', { max_qty_per_client: 0 })).status, 200);
+  r = await call(C1, 'POST', `/api/orders/${o.body.id}/items`, { product_id: PROD, quantity: 1 });
+  assert.equal(r.status, 200, 'con límite 0 no hay tope');
+
+  // Venta normal con máximo menor a 10
+  assert.equal((await call(ADMIN, 'PUT', '/api/admin/settings', { wholesale_enabled: false, max_qty_per_client: 5, draft_hold_hours: 12 })).status, 200);
+  const o5 = await call(C2, 'POST', '/api/orders');
+  assert.equal((await call(C2, 'POST', `/api/orders/${o5.body.id}/items`, { product_id: PROD, quantity: 6 })).status, 409);
+  await pool.query(`DELETE FROM orders WHERE id = $1`, [o5.body.id]);
+  assert.equal((await call(ADMIN, 'PUT', '/api/admin/settings', { max_qty_per_client: 10 })).status, 200);
 
   // Borrador vencido que aún no barrió el servidor: no revive (y el texto dispara el reintento de la app)
   const cat = await call(null, 'GET', '/api/products/portfolio/tienda-a');
-  assert.equal(Number(cat.body[0].available), 3);
+  assert.equal(Number(cat.body[0].available), 2);
   await pool.query(`UPDATE orders SET expires_at = now() - interval '1 minute' WHERE id = $1`, [o.body.id]);
   r = await call(C1, 'POST', `/api/orders/${o.body.id}/items`, { product_id: PROD, quantity: 1 });
   assert.equal(r.status, 400);

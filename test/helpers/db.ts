@@ -20,7 +20,7 @@ export async function resetDatabase() {
 
 /** Vacía los datos entre tests sin recrear el esquema. */
 export async function truncateAll() {
-  await pool.query('TRUNCATE password_resets, client_invites, order_items, products, users, portfolios RESTART IDENTITY CASCADE');
+  await pool.query('TRUNCATE settings, password_resets, client_invites, order_items, products, users, portfolios RESTART IDENTITY CASCADE');
 }
 
 export { pool };

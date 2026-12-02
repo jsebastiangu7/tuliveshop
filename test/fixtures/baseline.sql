@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
   id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   portfolio_id         UUID REFERENCES portfolios(id) ON DELETE CASCADE,
   role                 TEXT NOT NULL,                 -- 'super_admin' | 'admin' | 'client'
-  email                TEXT,                          -- not unique: a client has one row per store with the same email
+  email                TEXT,                          -- único solo para admins (ver users_email_admin_unique)
   password_hash        TEXT,                          -- admins
   whatsapp             TEXT,                          -- clients (digits only)
   pin_hash             TEXT,                          -- clients
@@ -32,8 +32,13 @@ CREATE TABLE IF NOT EXISTS users (
   must_change_pin      BOOLEAN NOT NULL DEFAULT FALSE,
   created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS users_whatsapp_idx ON users (whatsapp) WHERE role = 'client';
-CREATE INDEX IF NOT EXISTS users_email_idx ON users (LOWER(email));
+-- Índices iguales a producción (Neon, verificado 2026-12-02):
+-- el correo es único SOLO entre administradores; un cliente repite su correo en cada tienda.
+CREATE INDEX IF NOT EXISTS idx_users_portfolio ON users (portfolio_id);
+CREATE INDEX IF NOT EXISTS idx_users_whatsapp ON users (whatsapp);
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_admin_unique ON users (email)
+  WHERE role IN ('admin', 'super_admin') AND email IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_users_client_email ON users (portfolio_id, LOWER(email)) WHERE role = 'client';
 
 CREATE TABLE IF NOT EXISTS products (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -58,4 +63,12 @@ CREATE TABLE IF NOT EXISTS order_items (
   quantity   INTEGER NOT NULL DEFAULT 1,
   price      NUMERIC(14,2) NOT NULL DEFAULT 0,
   added_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Configuración por tienda (seed.ts, admin.ts y super.ts hacen upsert por (portfolio_id, key))
+CREATE TABLE IF NOT EXISTS settings (
+  portfolio_id UUID NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+  key          TEXT NOT NULL,
+  value        TEXT,
+  PRIMARY KEY (portfolio_id, key)
 );

@@ -52,7 +52,7 @@ router.post('/admin/login', validate(adminLoginSchema), async (req: Request, res
   try {
     const { email, password } = req.body;
     const { rows: [user] } = await pool.query(
-      `SELECT * FROM users WHERE email=$1 AND role IN ('admin','super_admin') AND status='Activo'`,
+      `SELECT * FROM users WHERE LOWER(email)=$1 AND role IN ('admin','super_admin') AND status='Activo'`,
       [String(email).toLowerCase().trim()]);
     
     if (!user || !(await bcrypt.compare(password, user.password_hash)))

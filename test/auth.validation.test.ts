@@ -28,7 +28,18 @@ const expect400 = async (path: string, body: unknown, error: string, detail?: st
 describe('validate(adminLoginSchema) en /admin/login', () => {
   it('correo inválido', () => expect400('/api/auth/admin/login', { email: 'no-es-correo', password: 'secreta123' }, 'Email inválido', 'email: Email inválido'));
   it('contraseña corta (aunque el correo exista)', () => expect400('/api/auth/admin/login', { email: 'admin@a.test', password: '12345' }, 'Mínimo 6 caracteres', 'password: Mínimo 6 caracteres'));
-  it('contraseña de más de 128 caracteres', () => expect400('/api/auth/admin/login', { email: 'admin@a.test', password: 'x'.repeat(129) }, 'String must contain at most 128 character(s)'));
+});
+
+// Los mensajes por defecto de zod (sin texto propio en el esquema) cambian entre versiones:
+// se valida el campo señalado, no el texto en inglés.
+const fields = (details: string[]) => details.map(d => d.split(':')[0]);
+
+describe('validate(adminLoginSchema): mensajes por defecto de zod', () => {
+  it('contraseña de más de 128 caracteres', async () => {
+    const r = await app.post('/api/auth/admin/login', { email: 'admin@a.test', password: 'x'.repeat(129) });
+    assert.equal(r.status, 400);
+    assert.deepEqual(fields(r.body.details), ['password']);
+  });
   it('correo de más de 100 caracteres', async () => {
     const r = await app.post('/api/auth/admin/login', { email: 'a'.repeat(95) + '@a.test', password: 'secreta123' });
     assert.equal(r.status, 400);
@@ -36,12 +47,13 @@ describe('validate(adminLoginSchema) en /admin/login', () => {
   it('cuerpo vacío: un detalle por campo', async () => {
     const r = await app.post('/api/auth/admin/login', {});
     assert.equal(r.status, 400);
-    assert.deepEqual(r.body.details, ['email: Required', 'password: Required']);
+    assert.deepEqual(fields(r.body.details), ['email', 'password']);
   });
   it('tipos incorrectos (no hay coerción)', async () => {
     const r = await app.post('/api/auth/admin/login', { email: 'admin@a.test', password: 12345678 });
     assert.equal(r.status, 400);
-    assert.deepEqual(r.body.details, ['password: Expected string, received number']);
+    assert.deepEqual(fields(r.body.details), ['password']);
+    assert.match(r.body.error, /number/);
   });
 });
 

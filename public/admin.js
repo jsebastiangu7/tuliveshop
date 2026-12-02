@@ -891,13 +891,13 @@ function renderClientOrders() {
   const cl = CLIENTS.find(c => c.id === cid);
   const os = ORDERS.filter(o => o.client_id === cid || (cl && o.client_name === cl.name));
   chartBars('chClients', os.slice(-10).map(o => o.order_number.replace(/^.*-0*/, '#') || o.order_number), [{ name: 'Total', values: os.slice(-10).map(o => o.total), color: CH_COLORS[0] }, { name: 'Abonado', values: os.slice(-10).map(o => o.paid), color: CH_COLORS[2] }], { label: 'Pedidos del cliente', h: 190 });
-  box.innerHTML = os.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Pedido</th><th>Fecha</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Estado</th><th></th></tr></thead><tbody>${os.map(o => `<tr><td>${esc(o.order_number)}</td><td>${String(o.created_at || '').slice(0, 10)}</td><td>${money(o.total)}</td><td>${money(o.paid)}</td><td>${money(o.balance)}</td><td>${pill(o.status)}</td><td class="acts"><button class="btn" data-click="openOrder" data-a1="${o.id}">Abrir</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Este cliente no tiene pedidos.</div>';
+  box.innerHTML = os.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Pedido</th><th>Fecha</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Estado</th><th></th></tr></thead><tbody>${os.map(o => `<tr><td>${esc(o.order_number)}</td><td>${fmtDMY(o.created_at)}</td><td>${money(o.total)}</td><td>${money(o.paid)}</td><td>${money(o.balance)}</td><td>${pill(o.status)}</td><td class="acts"><button class="btn" data-click="openOrder" data-a1="${o.id}">Abrir</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Este cliente no tiene pedidos.</div>';
 }
 function renderRecent() {
   const last = [...ORDERS].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 10);
   const rev = last.slice().reverse();
   chartBars('chRecent', rev.map(o => o.order_number.replace(/^.*-0*/, '#') || o.order_number), [{ name: 'Total', values: rev.map(o => o.total), color: CH_COLORS[0] }, { name: 'Abonado', values: rev.map(o => o.paid), color: CH_COLORS[2] }], { label: 'Total y abonado de los últimos pedidos', h: 190 });
-  put('recentOrders', last.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Pedido</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Saldo</th></tr></thead><tbody>${last.map(o => `<tr><td>${esc(o.order_number)}</td><td>${String(o.created_at || '').slice(0, 10)}</td><td>${esc(o.client_name || '—')}</td><td>${money(o.total)}</td><td>${money(o.balance)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No hay pedidos.</div>');
+  put('recentOrders', last.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Pedido</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Saldo</th></tr></thead><tbody>${last.map(o => `<tr><td>${esc(o.order_number)}</td><td>${fmtDMY(o.created_at)}</td><td>${esc(o.client_name || '—')}</td><td>${money(o.total)}</td><td>${money(o.balance)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No hay pedidos.</div>');
 }
 function renderLow() {
   const low = (ANALYTICS.stockRows || []).filter(x => x.status !== 'EN STOCK');
@@ -1349,7 +1349,7 @@ async function loadOrders() {
   const rows = await api('/api/admin/orders?' + new URLSearchParams({ q, status: f }));
   ORDERS = rows;
   put('ordersTable', rows.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>N.º</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Ítems</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Acciones</th></tr></thead><tbody>' +
-    rows.map(o => `<tr><td><b>${esc(o.order_number)}</b></td><td>${esc(o.client_name || '—')}</td><td>${String(o.created_at || '').slice(0, 10)}</td><td>${pill(o.status)}</td><td>${o.items_count}</td><td>${money(o.total)}</td><td>${money(o.paid)}</td><td>${money(o.balance)}</td><td class="acts"><button class="btn primary" data-click="openOrder" data-a1="${o.id}">Abrir</button> <button class="btn" title="Generar factura PDF" data-click="generateInvoice" data-a1="${o.id}">📄 Factura</button></td></tr>`).join('') +
+    rows.map(o => `<tr><td><b>${esc(o.order_number)}</b></td><td>${esc(o.client_name || '—')}</td><td>${fmtDMY(o.created_at)}</td><td>${pill(o.status)}</td><td>${o.items_count}</td><td>${money(o.total)}</td><td>${money(o.paid)}</td><td>${money(o.balance)}</td><td class="acts"><button class="btn primary" data-click="openOrder" data-a1="${o.id}">Abrir</button> <button class="btn" title="Generar factura PDF" data-click="generateInvoice" data-a1="${o.id}">📄 Factura</button></td></tr>`).join('') +
     '</tbody></table></div>' : '<p class="note">No hay pedidos con ese filtro.</p>');
 }
 function optGroups() {
@@ -1394,8 +1394,8 @@ function orderModalHtml(o) {
   ${Number(o.discount) > 0 ? `<span>Subtotal: ${money(o.subtotal)}</span><span>Descuento: −&nbsp;${money(o.discount)}</span>` : ''}<span>Total: ${money(o.total)}</span><span>Abonado: ${money(o.paid)}</span><span>Saldo: ${money(o.balance)}</span>
 </div>
 <h3>Abonos</h3>
-${o.payments.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Medio</th><th>Referencia</th><th>Nota</th><th>Valor</th><th></th></tr></thead><tbody>${o.payments.map(p => `<tr><td>${esc(p.payment_date)}</td><td>${esc(p.method || '')}</td><td>${esc(p.reference || '')}</td><td>${esc(p.note || '')}</td><td>${money(p.amount)}</td><td class="acts"><button class="btn danger" data-click="delPayment" data-a1="${p.id}" data-a2="${o.id}">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Sin abonos registrados.</p>'}
-${(o.discounts || []).length ? `<h3>Descuentos aplicados</h3><div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Porcentaje</th><th>Nota</th><th>Valor</th><th></th></tr></thead><tbody>${o.discounts.map(d => `<tr><td>${esc(d.discount_date)}</td><td>${d.percent ? esc(Number(d.percent) + '%') : '—'}</td><td>${esc(d.note || '')}</td><td>− ${money(d.amount)}</td><td class="acts"><button class="btn danger" data-click="delDiscountOrder" data-a1="${d.id}" data-a2="${o.id}">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+${o.payments.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Medio</th><th>Referencia</th><th>Nota</th><th>Valor</th><th></th></tr></thead><tbody>${o.payments.map(p => `<tr><td>${esc(fmtDMY(p.payment_date) || p.payment_date)}</td><td>${esc(p.method || '')}</td><td>${esc(p.reference || '')}</td><td>${esc(p.note || '')}</td><td>${money(p.amount)}</td><td class="acts"><button class="btn danger" data-click="delPayment" data-a1="${p.id}" data-a2="${o.id}">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Sin abonos registrados.</p>'}
+${(o.discounts || []).length ? `<h3>Descuentos aplicados</h3><div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Porcentaje</th><th>Nota</th><th>Valor</th><th></th></tr></thead><tbody>${o.discounts.map(d => `<tr><td>${esc(fmtDMY(d.discount_date) || d.discount_date)}</td><td>${d.percent ? esc(Number(d.percent) + '%') : '—'}</td><td>${esc(d.note || '')}</td><td>− ${money(d.amount)}</td><td class="acts"><button class="btn danger" data-click="delDiscountOrder" data-a1="${d.id}" data-a2="${o.id}">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
 <div class="fgrid" style="margin-top:10px">
   <div class="field"><label id="pAmountLbl">Valor del abono</label><input id="pAmount" type="number" min="0"></div>
   ${pctField('p')}
@@ -1523,7 +1523,7 @@ function renderLogistics() {
     pend.map(s => `<tr><td><b>${esc(s.order_number)}</b></td><td>${esc(s.client_name || '')}</td><td>${esc(s.city || '—')}</td><td>${s.status === 'guardado' ? '<span class="pill warn">Guardado</span>' : '<span class="pill">Por enviar</span>'}</td><td>${s.pay_mode === 'adelantado' ? 'Adelantado' : 'Por cobrar'}</td><td>${esc(s.carrier)}${s.carrier_other ? ' (' + esc(s.carrier_other) + ')' : ''}</td><td>${money(s.amount)}</td><td class="acts"><button class="btn primary" data-click="openShip" data-a1="${s.id}">Preparar envío</button><button class="btn" data-click="openOrder" data-a1="${s.order_id}">Ver pedido</button></td></tr>`).join('') + '</tbody></table></div>'
     : (words.length ? '<p class="note">Ningún pedido por enviar coincide con la búsqueda.</p>' : '<p class="note">No hay pedidos por enviar. Los pedidos que pasan a Pagado entran aquí automáticamente.</p>'));
   put('logisSent', sent.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>Pedido</th><th>Cliente</th><th>Enviado</th><th>Transportadora</th><th>Pago</th><th>Monto</th><th>Dirección de envío</th></tr></thead><tbody>' +
-    sent.map(s => `<tr><td><b>${esc(s.order_number)}</b></td><td>${esc(s.client_name || '')}</td><td>${String(s.shipped_at || '').slice(0, 10)}</td><td>${esc(s.carrier)}${s.carrier_other ? ' (' + esc(s.carrier_other) + ')' : ''}</td><td>${s.pay_mode === 'adelantado' ? 'Adelantado' : 'Por cobrar'}</td><td>${money(s.amount)}</td><td>${esc(s.city || '')} — ${esc(s.address || '')}</td></tr>`).join('') + '</tbody></table></div>'
+    sent.map(s => `<tr><td><b>${esc(s.order_number)}</b></td><td>${esc(s.client_name || '')}</td><td>${fmtDMY(s.shipped_at)}</td><td>${esc(s.carrier)}${s.carrier_other ? ' (' + esc(s.carrier_other) + ')' : ''}</td><td>${s.pay_mode === 'adelantado' ? 'Adelantado' : 'Por cobrar'}</td><td>${money(s.amount)}</td><td>${esc(s.city || '')} — ${esc(s.address || '')}</td></tr>`).join('') + '</tbody></table></div>'
     : (words.length ? '<p class="note">Ningún envío coincide con la búsqueda.</p>' : '<p class="note">Aún no hay envíos registrados.</p>'));
 }
 function openShip(id) {
@@ -2594,10 +2594,10 @@ function vBuildRow(mode) {
   row.dataset.mode = mode || 'venta';
   row.innerHTML = `
     <input class="vp" autocomplete="off" placeholder="Buscar o seleccionar…" role="combobox" aria-expanded="false">
-    <input class="vd" type="date">
-    <input class="vq" type="number" min="1" value="1" inputmode="numeric">
-    <input class="vpr" type="number" min="0" value="0" inputmode="numeric">
-    <input class="vt" readonly tabindex="-1" value="0">
+    <input class="vd" type="date" aria-label="Fecha" title="Fecha">
+    <input class="vq" type="number" min="1" value="1" inputmode="numeric" aria-label="Cantidad" title="Cantidad">
+    <input class="vpr" type="number" min="0" value="0" inputmode="numeric" aria-label="Precio unitario" title="Precio unitario">
+    <input class="vt" readonly tabindex="-1" value="0" aria-label="Total de la línea" title="Total de la línea">
     ${edit ? `<span class="vact"><button type="button" class="btn primary vs" title="${mode === 'add' ? 'Agregar al pedido' : 'Guardar cambios de esta línea'}" style="padding:6px 10px">${mode === 'add' ? 'Agregar' : 'Guardar'}</button> <button type="button" class="btn danger vx" title="Quitar producto" style="padding:6px 10px">✕</button></span>`
            : '<button type="button" class="btn danger vx" title="Quitar fila" style="padding:6px 10px">✕</button>'}`;
   const p = row.querySelector('.vp');

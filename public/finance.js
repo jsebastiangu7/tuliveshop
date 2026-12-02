@@ -15,7 +15,7 @@
   const pct = (a, b) => (b > 0 ? (a / b * 100) : 0);
   const optList = (arr, sel) => arr.map(x => `<option${x === sel ? ' selected' : ''}>${esc(x)}</option>`).join('');
   const daysBetween = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000);
-  const rangeNote = () => 'Del ' + FIN.from + ' al ' + FIN.to;
+  const rangeNote = () => 'Del ' + fmtDMY(FIN.from) + ' al ' + fmtDMY(FIN.to);
 
   // Estructura de la pestaña (se crea una vez)
   function ensureView() {
@@ -196,7 +196,7 @@ ${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a1
     <div class="field"><label>Buscar</label><input id="ffQ" value="${esc(FIN.fQ)}" placeholder="Concepto o nota" data-input="finFilter" data-input-a1="@true"></div>
     <div class="field"><label>Total filtrado</label><div class="metric">${money(total)}</div></div>
   </div>
-  ${list.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Medio</th><th style="text-align:right">Valor</th><th>Nota</th><th></th></tr></thead><tbody>${list.map(e => `<tr><td>${esc(e.expense_date)}</td><td><b>${esc(e.concept)}</b>${e.recurring_id ? ' <span class="pill">fijo</span>' : ''}</td><td>${esc(e.category)}</td><td>${esc(e.payment_method || '—')}</td><td style="text-align:right">${money(e.amount)}</td><td>${esc(e.note || '')}</td><td class="acts"><button class="btn" data-click="finEditExpense" data-a1="${e.id}">Editar</button><button class="btn danger" data-click="finDelExpense" data-a1="${e.id}">Eliminar</button></td></tr>`).join('')}</tbody></table></div>`
+  ${list.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Medio</th><th style="text-align:right">Valor</th><th>Nota</th><th></th></tr></thead><tbody>${list.map(e => `<tr><td>${esc(fmtDMY(e.expense_date) || e.expense_date)}</td><td><b>${esc(e.concept)}</b>${e.recurring_id ? ' <span class="pill">fijo</span>' : ''}</td><td>${esc(e.category)}</td><td>${esc(e.payment_method || '—')}</td><td style="text-align:right">${money(e.amount)}</td><td>${esc(e.note || '')}</td><td class="acts"><button class="btn" data-click="finEditExpense" data-a1="${e.id}">Editar</button><button class="btn danger" data-click="finDelExpense" data-a1="${e.id}">Eliminar</button></td></tr>`).join('')}</tbody></table></div>`
     : '<div class="empty">Sin gastos en este periodo con esos filtros.</div>'}
 </div>
 <div class="panel glass" style="margin-top:14px"><h2>Total por categoría</h2><div id="finChExpCat"></div></div>`);
@@ -317,7 +317,7 @@ ${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a1
     <div class="field"><label>Nota</label><input id="fdNote"></div>
     <div class="field"><label>&nbsp;</label><button class="btn primary" data-click="finSaveDonation">Registrar</button></div>
   </div>
-  <div id="finDonList" style="margin-top:14px">${DONATIONS.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Tipo</th><th>Entidad</th><th style="text-align:right">Valor</th><th>Certificado</th><th>Nota</th><th></th></tr></thead><tbody>${DONATIONS.map(d => `<tr><td>${esc(String(d.donation_date).slice(0, 10))}</td><td>${esc(KIND_LABEL[d.kind] || 'Donación')}</td><td><b>${esc(d.entity)}</b></td><td style="text-align:right">${money(d.amount)}</td><td>${esc(d.certificate || '—')}</td><td>${esc(d.note || '')}</td><td class="acts"><button class="btn danger" data-click="finDelDonation" data-a1="${d.id}">Eliminar</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Sin entregas registradas.</p>'}</div>
+  <div id="finDonList" style="margin-top:14px">${DONATIONS.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Tipo</th><th>Entidad</th><th style="text-align:right">Valor</th><th>Certificado</th><th>Nota</th><th></th></tr></thead><tbody>${DONATIONS.map(d => `<tr><td>${esc(fmtDMY(d.donation_date))}</td><td>${esc(KIND_LABEL[d.kind] || 'Donación')}</td><td><b>${esc(d.entity)}</b></td><td style="text-align:right">${money(d.amount)}</td><td>${esc(d.certificate || '—')}</td><td>${esc(d.note || '')}</td><td class="acts"><button class="btn danger" data-click="finDelDonation" data-a1="${d.id}">Eliminar</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Sin entregas registradas.</p>'}</div>
 </div>`);
     chartBars('finChDz', calc.map(c => mesLabel(c.month)), [
       { name: 'Calculado', values: calc.map(c => c.diezmo + c.ofrenda), color: CH_COLORS[0] },

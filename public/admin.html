@@ -333,17 +333,17 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <body>
 
 <header id="hdr" class="hidden glass">
-  <a class="brand" href="/admin.html" onclick="showTab('dash');return false" title="Ir al dashboard" style="color:inherit;text-decoration:none;cursor:pointer">Tu <span>Live Shop</span> <i class="dot">•</i> <b id="brandStore">Admin</b></a>
+  <a class="brand" href="/admin.html" data-click="showTabLink" data-a1="dash" title="Ir al dashboard" style="color:inherit;text-decoration:none;cursor:pointer">Tu <span>Live Shop</span> <i class="dot">•</i> <b id="brandStore">Admin</b></a>
   <nav id="tabs" class="chips"></nav>
   <div class="header-right">
-    <button class="theme-toggle" onclick="toggleTheme()" title="Cambiar tema" id="themeBtn">🌙</button>
+    <button class="theme-toggle" data-click="toggleTheme" title="Cambiar tema" id="themeBtn">🌙</button>
     <div class="who-wrap">
-      <button class="who-btn" onclick="toggleUserMenu()">👑 <span id="whoName">Admin</span> ▾</button>
+      <button class="who-btn" data-click="toggleUserMenu">👑 <span id="whoName">Admin</span> ▾</button>
       <div id="userMenu" class="glass hidden">
-        <button onclick="menuGo('config')">⚙️ Configuración</button>
-        <button onclick="menuGo('legal')">📜 Legal</button>
+        <button data-click="menuGo" data-a1="config">⚙️ Configuración</button>
+        <button data-click="menuGo" data-a1="legal">📜 Legal</button>
         <div style="height:1px; background:var(--border); margin:4px 0;"></div>
-        <button onclick="logout()" style="color:var(--danger)">🚪 Cerrar sesión</button>
+        <button data-click="logout" style="color:var(--danger)">🚪 Cerrar sesión</button>
       </div>
     </div>
   </div>
@@ -355,7 +355,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div style="max-width:440px; margin:60px auto">
       <h1 style="text-align:center">🏪 Acceso Administrador</h1>
       <p class="note" style="text-align:center; margin-bottom:24px">Gestiona tu tienda: inventario, pedidos, logística, utilidad y facturación.</p>
-      <form class="panel glass" onsubmit="adminLogin(event)" style="display:grid; gap:12px">
+      <form class="panel glass" data-submit="adminLogin" data-submit-a1="@event" style="display:grid; gap:12px">
         <div class="field"><label>Correo</label><input id="aEmail" type="email" required autocomplete="username"></div>
         <div class="field"><label>Contraseña</label><input id="aPass" type="password" required autocomplete="current-password"></div>
         <button class="btn primary" type="submit" style="width:100%; justify-content:center">Ingresar al panel</button>
@@ -371,22 +371,22 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="panel glass" id="ownerPanel">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <h2 style="margin:0">Panel del dueño</h2>
-        <button class="btn primary" onclick="openExport()">⬇ Descargar Excel</button>
+        <button class="btn primary" data-click="openExport">⬇ Descargar Excel</button>
       </div>
       <div class="oprange">
         <div class="opseg" id="opPresets">
-          <button class="btn" data-p="hoy" onclick="opPreset('hoy')">Hoy</button>
-          <button class="btn" data-p="7d" onclick="opPreset('7d')">7 días</button>
-          <button class="btn" data-p="30d" onclick="opPreset('30d')">30 días</button>
-          <button class="btn primary" data-p="mes" onclick="opPreset('mes')">Este mes</button>
-          <button class="btn" data-p="mesant" onclick="opPreset('mesant')">Mes anterior</button>
-          <button class="btn" data-p="anio" onclick="opPreset('anio')">Este año</button>
-          <button class="btn" data-p="todo" onclick="opPreset('todo')">Todo</button>
+          <button class="btn" data-p="hoy" data-click="opPreset" data-a1="hoy">Hoy</button>
+          <button class="btn" data-p="7d" data-click="opPreset" data-a1="7d">7 días</button>
+          <button class="btn" data-p="30d" data-click="opPreset" data-a1="30d">30 días</button>
+          <button class="btn primary" data-p="mes" data-click="opPreset" data-a1="mes">Este mes</button>
+          <button class="btn" data-p="mesant" data-click="opPreset" data-a1="mesant">Mes anterior</button>
+          <button class="btn" data-p="anio" data-click="opPreset" data-a1="anio">Este año</button>
+          <button class="btn" data-p="todo" data-click="opPreset" data-a1="todo">Todo</button>
         </div>
         <div class="opdates">
           <label>Desde <input id="opFrom" type="date" aria-label="Desde"></label>
           <label>Hasta <input id="opTo" type="date" aria-label="Hasta"></label>
-          <button class="btn" onclick="opApply()">Aplicar</button>
+          <button class="btn" data-click="opApply">Aplicar</button>
         </div>
       </div>
       <div id="opRange" class="note" style="margin:6px 0 10px"></div>
@@ -483,8 +483,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="grid dashboard-grid" style="margin-top:14px">
       <div class="panel glass"><h2>Logística (vista rápida)</h2><div id="dashLogis"></div></div>
       <div class="panel glass"><h2>Pedidos por cliente</h2>
-        <input id="dashClientSearch" type="search" placeholder="🔎 Buscar cliente…" oninput="fillDashboardClients()" autocomplete="off" style="width:100%; margin-bottom:6px">
-        <select id="dashboardClient" onchange="renderClientOrders()" style="width:100%; margin-bottom:10px"><option value="">Seleccionar cliente…</option></select>
+        <input id="dashClientSearch" type="search" placeholder="🔎 Buscar cliente…" data-input="fillDashboardClients" autocomplete="off" style="width:100%; margin-bottom:6px">
+        <select id="dashboardClient" data-change="renderClientOrders" style="width:100%; margin-bottom:10px"><option value="">Seleccionar cliente…</option></select>
         <div id="chClients" style="margin-bottom:10px"></div>
         <div id="clientOrders"><div class="empty">Selecciona un cliente para ver sus pedidos.</div></div>
       </div>
@@ -505,10 +505,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
         <div class="field"><label>Estado</label><select id="vStatus"></select></div>
       </div>
       <div class="vbtns">
-        <button type="button" class="btn" onclick="ventaNewClient()">+ Cliente</button>
-        <button type="button" class="btn" onclick="ventaNewProduct()">+ Producto</button>
-        <button type="button" class="btn" onclick="ventaScanCam()">📷 Escanear producto</button>
-        <button type="button" class="btn" onclick="clearVenta()">Limpiar</button>
+        <button type="button" class="btn" data-click="ventaNewClient">+ Cliente</button>
+        <button type="button" class="btn" data-click="ventaNewProduct">+ Producto</button>
+        <button type="button" class="btn" data-click="ventaScanCam">📷 Escanear producto</button>
+        <button type="button" class="btn" data-click="clearVenta">Limpiar</button>
       </div>
       <div class="vlines">
         <div class="vgrid vgh"><span>Producto</span><span>Fecha</span><span>Cantidad</span><span>Precio</span><span>Total</span><span></span></div>
@@ -516,14 +516,14 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
       </div>
       <div class="vhead" style="margin-top:18px">
         <div class="field"><label id="vPayAmountLbl">Abono recibido</label><input id="vPayAmount" type="number" min="0" value="0" inputmode="numeric"></div>
-        <div class="field" id="vPayPctWrap" style="display:none"><label>Porcentaje de descuento (%)</label><input id="vPayPct" type="number" min="0" max="100" step="0.01" placeholder="Ej. 10" oninput="discountPct('vPay')"></div>
+        <div class="field" id="vPayPctWrap" style="display:none"><label>Porcentaje de descuento (%)</label><input id="vPayPct" type="number" min="0" max="100" step="0.01" placeholder="Ej. 10" data-input="discountPct" data-input-a1="vPay"></div>
         <div class="field"><label>Fecha del abono</label><input id="vPayDate" type="date"></div>
-        <div class="field"><label>Medio de pago</label><select id="vPayMethod" onchange="discountUI('vPay')"><option>Bre-b</option><option>Transferencia</option><option>Nequi</option><option>Daviplata</option><option>Efectivo</option><option>Tarjeta</option><option>Otro</option><option>Descuento aplicado</option></select></div>
+        <div class="field"><label>Medio de pago</label><select id="vPayMethod" data-change="discountUI" data-change-a1="vPay"><option>Bre-b</option><option>Transferencia</option><option>Nequi</option><option>Daviplata</option><option>Efectivo</option><option>Tarjeta</option><option>Otro</option><option>Descuento aplicado</option></select></div>
         <div class="field" id="vPayRefWrap"><label>Referencia * (si hay abono)</label><input id="vPayRef" placeholder="Obligatoria si registras abono"></div>
         <div class="field"><label>Notas (del pedido y del abono)</label><input id="vNotes" placeholder="Opcional"></div>
       </div>
       <div class="vtotals"><span>Total: <b id="vTotal">$ 0</b></span><span>Saldo: <b id="vBalance">$ 0</b></span></div>
-      <div class="vfoot"><span id="vStatusTxt">Nuevo pedido</span><button type="button" class="btn primary" onclick="saveVenta()">Guardar pedido</button></div>
+      <div class="vfoot"><span id="vStatusTxt">Nuevo pedido</span><button type="button" class="btn primary" data-click="saveVenta">Guardar pedido</button></div>
     </div>
   </section>
 
@@ -534,13 +534,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
       <div class="fgrid" style="align-items:end">
         <div class="field" style="flex:2;position:relative"><label>Producto (escribe el código o el nombre)</label>
           <input type="hidden" id="vpProd">
-          <div style="display:flex;gap:6px"><input id="vpSearch" type="search" autocomplete="off" placeholder="🔎 Ej: KMT472, blusa rosa o escanea el barcode" style="flex:1;min-width:0;font-weight:700" oninput="vpSearchInput()" onfocus="vpSearchInput(true)" onkeydown="vpSearchKey(event)" onblur="setTimeout(vpCloseList,150)"><button type="button" class="btn" id="vpClear" onclick="vpClear()" title="Quitar producto" style="display:none">✕</button></div>
+          <div style="display:flex;gap:6px"><input id="vpSearch" type="search" autocomplete="off" placeholder="🔎 Ej: KMT472, blusa rosa o escanea el barcode" style="flex:1;min-width:0;font-weight:700" data-input="vpSearchInput" data-focus="vpSearchInput" data-focus-a1="@true" data-keydown="vpSearchKey" data-keydown-a1="@event" data-blur="vpCloseLater"><button type="button" class="btn" id="vpClear" data-click="vpClear" title="Quitar producto" style="display:none">✕</button></div>
           <div id="vpList" role="listbox" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:50;max-height:320px;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);margin-top:4px"></div></div>
         <div class="field" style="flex:1"><label>Disponibles</label><input id="vpAvail" type="text" readonly style="background:var(--surface-hover); font-weight:800; color:var(--brand)"></div>
-        <div class="field" style="flex:1"><label>Buscar cliente</label><input id="vpClientSearch" type="text" placeholder="Escribe el nombre..." oninput="filterVpClients()"></div>
+        <div class="field" style="flex:1"><label>Buscar cliente</label><input id="vpClientSearch" type="text" placeholder="Escribe el nombre..." data-input="filterVpClients"></div>
       </div>
       <div class="tablewrap" style="margin-top:16px"><table class="adm"><thead><tr><th>Cliente</th><th>Pedido actual</th><th>Asignar cantidad</th></tr></thead><tbody id="vpClients"></tbody></table></div>
-      <div class="actions" style="margin-top:20px; justify-content:flex-end"><button class="btn primary" onclick="saveVpAssignments()">✅ Asignar a pedidos</button></div>
+      <div class="actions" style="margin-top:20px; justify-content:flex-end"><button class="btn primary" data-click="saveVpAssignments">✅ Asignar a pedidos</button></div>
     </div>
   </section>
 
@@ -558,11 +558,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <h1>Inventario</h1>
     <p class="note">El stock disponible descuenta bolsitas activas y ventas.</p>
     <div class="toolbar">
-      <button class="btn primary" onclick="openProduct()">+ Agregar producto</button>
-      <button class="btn" onclick="scanInventory()" title="Escanear código de barras con la cámara">📷 Escanear</button>
-      <input id="invSearch" placeholder="Buscar producto o código" oninput="renderInventory()" onkeydown="invScanKey(event)">
-      <select id="invFilter" onchange="renderInventory()"><option value="">Todos</option><option>EN STOCK</option><option>REPOSICIÓN</option><option>AGOTADO</option></select>
-      <button class="btn" onclick="loadTab('inv')">🔄</button>
+      <button class="btn primary" data-click="openProduct">+ Agregar producto</button>
+      <button class="btn" data-click="scanInventory" title="Escanear código de barras con la cámara">📷 Escanear</button>
+      <input id="invSearch" placeholder="Buscar producto o código" data-input="renderInventory" data-keydown="invScanKey" data-keydown-a1="@event">
+      <select id="invFilter" data-change="renderInventory"><option value="">Todos</option><option>EN STOCK</option><option>REPOSICIÓN</option><option>AGOTADO</option></select>
+      <button class="btn" data-click="loadTab" data-a1="inv">🔄</button>
     </div>
     <div id="invTable"></div>
   </section>
@@ -571,7 +571,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <section id="view-kits" class="view">
     <h1>Kits</h1>
     <p class="note">Combos armados con productos del inventario.</p>
-    <div class="toolbar"><button class="btn primary" onclick="openKit()">+ Nuevo kit</button><button class="btn" onclick="loadTab('kits')">🔄</button></div>
+    <div class="toolbar"><button class="btn primary" data-click="openKit">+ Nuevo kit</button><button class="btn" data-click="loadTab" data-a1="kits">🔄</button></div>
     <div id="kitsTable"></div>
   </section>
 
@@ -579,7 +579,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <section id="view-cats" class="view">
     <h1>Categorías</h1>
     <p class="note">Renombrar o eliminar categorías del inventario.</p>
-    <div class="toolbar"><input id="catNew" placeholder="Nueva categoría" style="max-width:260px"><button class="btn primary" onclick="addCategory()">Agregar</button></div>
+    <div class="toolbar"><input id="catNew" placeholder="Nueva categoría" style="max-width:260px"><button class="btn primary" data-click="addCategory">Agregar</button></div>
     <div id="catsBox"></div>
   </section>
 
@@ -587,7 +587,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <section id="view-clients" class="view">
     <h1>Clientes</h1>
     <p class="note">Base de clientes con su historial de compras y saldos.</p>
-    <div class="toolbar"><button class="btn primary" onclick="openClient()">+ Nuevo cliente</button><button class="btn" id="invPendBtn" onclick="invitePending()">📲 Invitar pendientes</button><input id="cliSearch" placeholder="Buscar cliente" oninput="renderClients()"><button class="btn" onclick="loadTab('clients')">🔄</button></div>
+    <div class="toolbar"><button class="btn primary" data-click="openClient">+ Nuevo cliente</button><button class="btn" id="invPendBtn" data-click="invitePending">📲 Invitar pendientes</button><input id="cliSearch" placeholder="Buscar cliente" data-input="renderClients"><button class="btn" data-click="loadTab" data-a1="clients">🔄</button></div>
     <div id="clientsTable"></div>
   </section>
 
@@ -596,13 +596,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <h1>Pedidos y bolsitas</h1>
     <p class="note">Gestiona estados, productos y abonos de cada bolsita.</p>
     <div class="toolbar">
-      <input id="ordSearch" placeholder="Buscar número o cliente" oninput="loadOrders()">
-      <select id="ordFilter" onchange="loadOrders()">
+      <input id="ordSearch" placeholder="Buscar número o cliente" data-input="loadOrders">
+      <select id="ordFilter" data-change="loadOrders">
         <option value="">Todos</option><option value="draft">Borrador</option><option value="pending_confirm">Por confirmar</option>
         <option value="apartada">Apartada</option><option value="paid">Pagada</option><option value="shipped">Enviada</option>
         <option value="delivered">Entregada</option><option value="canceled">Cancelada</option><option value="expired">Vencida</option>
       </select>
-      <button class="btn" onclick="loadTab('orders')">🔄</button>
+      <button class="btn" data-click="loadTab" data-a1="orders">🔄</button>
     </div>
     <div id="ordersTable"></div>
   </section>
@@ -611,7 +611,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <section id="view-logis" class="view">
     <h1>Logística</h1>
     <p class="note">Pedidos pagados por despachar y envíos registrados.</p>
-    <div class="toolbar"><input id="logSearch" type="search" placeholder="🔎 Buscar cliente, WhatsApp, pedido, ciudad…" oninput="renderLogistics()" autocomplete="off"><span id="logCount" class="note"></span><button class="btn" onclick="exportShipmentsExcel()">⬇ Excel envíos</button><button class="btn" onclick="loadTab('logis')">🔄</button></div>
+    <div class="toolbar"><input id="logSearch" type="search" placeholder="🔎 Buscar cliente, WhatsApp, pedido, ciudad…" data-input="renderLogistics" autocomplete="off"><span id="logCount" class="note"></span><button class="btn" data-click="exportShipmentsExcel">⬇ Excel envíos</button><button class="btn" data-click="loadTab" data-a1="logis">🔄</button></div>
     <h3>📦 Por enviar</h3><div id="logisPending"></div>
     <h3 style="margin-top:20px">🚚 Enviados</h3><div id="logisSent"></div>
   </section>
@@ -626,37 +626,37 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="panel glass">
       <h2>Apariencia</h2>
       <div class="fgrid">
-        <div class="field"><label>Tema de color</label><select id="uiThemeSel" onchange="setTheme(this.value)"><option value="light">Claro</option><option value="dark">Oscuro</option></select></div>
-        <div class="field pk-pc-only"><label>Ubicación del menú (PC)</label><select id="uiLayoutSel" onchange="setLayout(this.value)"><option value="top">Barra superior</option><option value="side">Barra lateral</option></select></div>
+        <div class="field"><label>Tema de color</label><select id="uiThemeSel" data-change="setTheme" data-change-a1="@value"><option value="light">Claro</option><option value="dark">Oscuro</option></select></div>
+        <div class="field pk-pc-only"><label>Ubicación del menú (PC)</label><select id="uiLayoutSel" data-change="setLayout" data-change-a1="@value"><option value="top">Barra superior</option><option value="side">Barra lateral</option></select></div>
         <div class="field"><label>Nombre del botón «Mis bolsitas» (lo ven tus clientes)</label><input id="gBagsLabel" maxlength="30" placeholder="Mis bolsitas"></div>
         <div class="field"><label>Emoji del botón «Mis bolsitas»</label><select id="gBagsIcon"><option value="">Sin emoji</option><option value="🛍️">🛍️ Bolsa de compras</option><option value="🎁">🎁 Regalo</option><option value="📦">📦 Paquete</option><option value="🛒">🛒 Carrito</option><option value="🧺">🧺 Canasta</option></select></div>
       </div>
-      <div class="actions" style="margin-top:12px"><button class="btn primary" onclick="saveGeneral()">Guardar botón</button></div>
+      <div class="actions" style="margin-top:12px"><button class="btn primary" data-click="saveGeneral">Guardar botón</button></div>
     </div>
     <div class="panel glass" id="dzPanel">
       <h2>Diseño</h2>
       <p class="note">Elige 5 colores por modo; el sistema deriva el resto (texto, bordes, hover, botones). Se aplica a tu panel y a la tienda de tus clientes.</p>
-      <div class="dz-tabs"><button class="chip active" id="dzTabLight" onclick="dzMode('light')">☀️ Claro</button><button class="chip" id="dzTabDark" onclick="dzMode('dark')">🌙 Oscuro</button></div>
-      <div class="field" style="max-width:320px;margin-bottom:14px"><label>Estilo de botones y tarjetas</label><select id="dzStyle" onchange="dzStyleSet(this.value)"><option value="glass">Cristal líquido</option><option value="flat">Plano</option></select></div>
+      <div class="dz-tabs"><button class="chip active" id="dzTabLight" data-click="dzMode" data-a1="light">☀️ Claro</button><button class="chip" id="dzTabDark" data-click="dzMode" data-a1="dark">🌙 Oscuro</button></div>
+      <div class="field" style="max-width:320px;margin-bottom:14px"><label>Estilo de botones y tarjetas</label><select id="dzStyle" data-change="dzStyleSet" data-change-a1="@value"><option value="glass">Cristal líquido</option><option value="flat">Plano</option></select></div>
       <div class="dz-grid" id="dzFields"></div>
       <div class="dz-alerts" id="dzAlerts"></div>
       <div class="dz-prev" id="dzPrev"></div>
-      <div class="actions" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" onclick="dzSave()">Guardar diseño</button><button class="btn" onclick="dzReset()">Restablecer</button></div>
+      <div class="actions" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-click="dzSave">Guardar diseño</button><button class="btn" data-click="dzReset">Restablecer</button></div>
     </div>
     <div class="panel glass">
       <h2>Modo cristiano</h2>
-      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gChristian" onchange="saveChristianMode()"> Habilitar modo cristiano (diezmos y ofrendas)</label>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gChristian" data-change="saveChristianMode"> Habilitar modo cristiano (diezmos y ofrendas)</label>
       <p class="note" style="margin-top:6px">Al habilitarlo aparece la sección «Diezmos y ofrendas» en Finanzas, donde se configuran porcentajes y entregas.</p>
     </div>
     <div class="panel glass" id="wsPanel">
       <h2>Ventas al por mayor</h2>
-      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gWholesale" onchange="toggleWholesale()"> Vender al por mayor</label>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gWholesale" data-change="toggleWholesale"> Vender al por mayor</label>
       <p class="note" style="margin-top:6px">Esta opción permite a tus clientes agregar más de 10 unidades de un mismo producto.</p>
       <div class="fgrid" style="margin-top:10px">
         <div class="field"><label>Máximo de unidades por producto y cliente (sin pagar)</label><input id="gMaxQty" type="number" min="1" max="10" step="1" inputmode="numeric" title="Evita que una sola cuenta aparte todo el inventario sin pagar"></div>
       </div>
       <p class="note" id="wsHint" style="margin:6px 0 0"></p>
-      <div class="actions" style="margin-top:12px"><button class="btn primary" onclick="saveMaxQty()">Guardar máximo</button></div>
+      <div class="actions" style="margin-top:12px"><button class="btn primary" data-click="saveMaxQty">Guardar máximo</button></div>
     </div>
     <div class="panel glass">
       <h2>Datos de la factura</h2>
@@ -669,26 +669,26 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
         <div class="field" style="grid-column:1/-1"><label>Mensaje al pie de la factura</label><input id="iMsg"></div>
         <div class="field"><label>Fuente Títulos</label><select id="iFontTitulos"><option>Arial</option><option>Nunito</option><option>Montserrat</option><option>Perfect Lemonade</option><option>Sweetbliss Personal Use</option><option>Shortcake Strawberry</option><option>Mochibop</option></select></div>
         <div class="field"><label>Fuente Cuerpo</label><select id="iFontCuerpo"><option>Arial</option><option>Nunito</option><option>Montserrat</option><option>Perfect Lemonade</option><option>Sweetbliss Personal Use</option><option>Shortcake Strawberry</option><option>Mochibop</option></select></div>
-        <div class="field"><label>Logo (PNG/JPG)</label><input id="iLogo" type="file" accept="image/*" onchange="readImg(this,'logo')"></div>
+        <div class="field"><label>Logo (PNG/JPG)</label><input id="iLogo" type="file" accept="image/*" data-change="readImg" data-change-a1="@el" data-change-a2="logo"></div>
         <div class="field"><label>Vista previa logo</label><div style="border:1px solid var(--border); border-radius:10px; padding:6px; min-height:56px; display:flex; align-items:center; justify-content:center"><img id="iLogoPrev" style="max-height:52px; display:none"></div></div>
-        <div class="field"><label>Marca de agua</label><input id="iWm" type="file" accept="image/*" onchange="readImg(this,'wm')"></div>
+        <div class="field"><label>Marca de agua</label><input id="iWm" type="file" accept="image/*" data-change="readImg" data-change-a1="@el" data-change-a2="wm"></div>
         <div class="field"><label>Vista previa marca de agua</label><div style="border:1px solid var(--border); border-radius:10px; padding:6px; min-height:56px; display:flex; align-items:center; justify-content:center"><img id="iWmPrev" style="max-height:52px; display:none"></div></div>
       </div>
       <div class="actions" style="margin-top:12px">
-        <button class="btn primary" onclick="saveInvoiceCfg()">Guardar datos de factura</button>
-        <button class="btn danger" onclick="clearLogo()">Quitar logo</button>
-        <button class="btn danger" onclick="clearWm()">Quitar marca de agua</button>
+        <button class="btn primary" data-click="saveInvoiceCfg">Guardar datos de factura</button>
+        <button class="btn danger" data-click="clearLogo">Quitar logo</button>
+        <button class="btn danger" data-click="clearWm">Quitar marca de agua</button>
       </div>
     </div>
     <div class="panel glass">
       <h2>Personalización Pagos y Contacto</h2>
       <div class="fgrid">
-        <div class="field" style="grid-column:1/-1"><label>Medio de pago (billetera)</label><div id="walletSummary" style="margin-bottom:8px"></div><button type="button" class="btn" id="walletBtn" onclick="openWalletModal()">Configurar medio de pago</button></div>
+        <div class="field" style="grid-column:1/-1"><label>Medio de pago (billetera)</label><div id="walletSummary" style="margin-bottom:8px"></div><button type="button" class="btn" id="walletBtn" data-click="openWalletModal">Configurar medio de pago</button></div>
         <div class="field" style="grid-column:1/-1"><label>🔊 Voz de la alerta de abonos («Has recibido un abono de …»)</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="voiceOn" onchange="pkVoiceToggle(this.checked)"> Activar</label>
-            <select id="voicePick" onchange="pkVoicePick(this.value)" style="min-width:230px"></select>
-            <button type="button" class="btn" onclick="pkVoiceTest()">▶ Probar voz</button>
+            <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="voiceOn" data-change="pkVoiceToggle" data-change-a1="@checked"> Activar</label>
+            <select id="voicePick" data-change="pkVoicePick" data-change-a1="@value" style="min-width:230px"></select>
+            <button type="button" class="btn" data-click="pkVoiceTest">▶ Probar voz</button>
           </div>
           <p class="note" id="voiceNote" style="margin:6px 0 0"></p>
         </div>
@@ -702,22 +702,22 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
         <div class="field" style="grid-column:1/-1"><label>Mensaje de «Solicitar envío» del cliente ({ORDER_NUMBER}, {TOTAL})</label><input id="gShipTpl" placeholder="Hola. Por favor, procedamos con el envío del pedido {ORDER_NUMBER}."></div>
         <div class="field" style="grid-column:1/-1"><label>Mensaje de «Ayuda» del cliente ({ORDER_NUMBER}, {TOTAL})</label><input id="gHelpTpl" placeholder="Hola. Necesito ayuda con el pedido {ORDER_NUMBER}"></div>
       </div>
-      <div class="actions" style="margin-top:12px"><button class="btn primary" onclick="saveGeneral()">Guardar configuración</button></div>
+      <div class="actions" style="margin-top:12px"><button class="btn primary" data-click="saveGeneral">Guardar configuración</button></div>
     </div>
     <div class="panel glass">
       <h2>🗂️ Datos JSON</h2>
       <p class="note"><b>Exportar JSON</b> descarga a tu PC una copia de seguridad de la tienda: categorías, productos, kits, clientes, pedidos y abonos (sin PIN de clientes ni fotos; las fotos quedan como enlaces). <b>Importar JSON</b> carga un archivo con ese mismo formato o el de tu software anterior: agrega y actualiza, <b>no borra</b> lo que ya tienes y, si algo falla, no se guarda nada.</p>
       <div class="actions">
-        <button class="btn primary" onclick="exportJson()">⬇ Exportar JSON</button>
-        <button class="btn" onclick="document.getElementById('importFile').click()">⬆ Importar JSON</button>
-        <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="onImportFile(event)">
+        <button class="btn primary" data-click="exportJson">⬇ Exportar JSON</button>
+        <button class="btn" data-click="clickInput" data-a1="importFile">⬆ Importar JSON</button>
+        <input type="file" id="importFile" accept=".json,application/json" style="display:none" data-change="onImportFile" data-change-a1="@event">
       </div>
       <div id="importResult" class="note" style="margin-top:12px"></div>
     </div>
     <div class="panel glass" style="border: 2px solid var(--danger) !important; background: rgba(239, 68, 68, 0.05) !important;">
       <h2 style="color:var(--danger)">⚠️ Zona de peligro: Borrar toda la tienda</h2>
       <p class="note" style="color:var(--danger)">Esta acción eliminará <b>permanentemente</b> todo el inventario, categorías, kits, clientes, pedidos, abonos, logística, objetivos, donaciones y la configuración personalizada. <b>No se puede deshacer.</b></p>
-      <button class="btn danger" onclick="openWipeModal()">Borrar toda la información de la tienda</button>
+      <button class="btn danger" data-click="openWipeModal">Borrar toda la información de la tienda</button>
     </div>
   </section>
 
@@ -727,10 +727,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <p class="note">Política de privacidad, términos de servicio y tratamiento de datos personales.</p>
     <div class="panel glass">
       <div class="toolbar">
-        <button class="btn" id="legalBtnPrivacy" onclick="setLegalDoc('privacy')">Política de privacidad</button>
-        <button class="btn" id="legalBtnTerms" onclick="setLegalDoc('terms')">Términos de servicio</button>
-        <button class="btn" id="legalBtnData" onclick="setLegalDoc('data')">Datos personales</button>
-        <select id="legalLang" onchange="renderLegal()"><option value="es">Español</option><option value="en">English</option></select>
+        <button class="btn" id="legalBtnPrivacy" data-click="setLegalDoc" data-a1="privacy">Política de privacidad</button>
+        <button class="btn" id="legalBtnTerms" data-click="setLegalDoc" data-a1="terms">Términos de servicio</button>
+        <button class="btn" id="legalBtnData" data-click="setLegalDoc" data-a1="data">Datos personales</button>
+        <select id="legalLang" data-change="renderLegal"><option value="es">Español</option><option value="en">English</option></select>
       </div>
       <div id="legalContent"></div>
     </div>
@@ -743,7 +743,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <p class="wsteps" id="wStep"></p>
   <div id="wBody"></div>
   <div class="error" id="wErr" style="color:var(--danger);min-height:18px"></div>
-  <div class="modal-actions"><button class="btn" id="wBack" onclick="walletBack()" style="display:none">Atrás</button><button class="btn" onclick="closeModal('walletModal')">Cancelar</button><button class="btn primary" id="wSave" onclick="saveWallet()" style="display:none">Guardar</button></div>
+  <div class="modal-actions"><button class="btn" id="wBack" data-click="walletBack" style="display:none">Atrás</button><button class="btn" data-click="closeModal" data-a1="walletModal">Cancelar</button><button class="btn primary" id="wSave" data-click="saveWallet" style="display:none">Guardar</button></div>
 </div></div>
 
 <div id="productModal" class="modal-backdrop"><div class="modal">
@@ -752,15 +752,15 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <div class="pimg-row">
     <div class="pimg-box" id="pImgBox"><span>Sin foto</span></div>
     <div class="pimg-actions">
-      <label class="btn" style="cursor:pointer">📷 Elegir foto<input type="file" id="pImgFile" accept="image/*" hidden onchange="pickProductImage(this)"></label>
-      <button type="button" class="btn" id="pImgDel" onclick="clearProductImage()" style="display:none">Quitar</button>
+      <label class="btn" style="cursor:pointer">📷 Elegir foto<input type="file" id="pImgFile" accept="image/*" hidden data-change="pickProductImage" data-change-a1="@el"></label>
+      <button type="button" class="btn" id="pImgDel" data-click="clearProductImage" style="display:none">Quitar</button>
       <small id="pImgMsg" style="color:var(--text-muted)">Una foto por producto. Se reduce sola antes de subir.</small>
     </div>
   </div>
   <div class="fgrid">
     <div class="field"><label>Nombre</label><input id="pName"></div>
-    <div class="field"><label>Código (para el live: 6 letras/números)</label><div style="display:flex;gap:6px"><input id="pLive" maxlength="6" style="flex:1;min-width:0;text-transform:uppercase;letter-spacing:.12em;font-weight:700" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault()}"><button type="button" class="btn" onclick="genLiveCode()" title="Generar otro código">🎲</button></div></div>
-    <div class="field"><label>Barcode (código de barras)</label><div style="display:flex;gap:6px"><input id="pCode" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter'){event.preventDefault()}"><button type="button" class="btn" onclick="scanIntoField('pCode')" title="Escanear con la cámara">📷</button></div></div>
+    <div class="field"><label>Código (para el live: 6 letras/números)</label><div style="display:flex;gap:6px"><input id="pLive" maxlength="6" style="flex:1;min-width:0;text-transform:uppercase;letter-spacing:.12em;font-weight:700" autocomplete="off" data-keydown="noEnter"><button type="button" class="btn" data-click="genLiveCode" title="Generar otro código">🎲</button></div></div>
+    <div class="field"><label>Barcode (código de barras)</label><div style="display:flex;gap:6px"><input id="pCode" style="flex:1;min-width:0" data-keydown="noEnter"><button type="button" class="btn" data-click="scanIntoField" data-a1="pCode" title="Escanear con la cámara">📷</button></div></div>
     <div class="field"><label>Categoría</label><select id="pCat"></select></div>
     <div class="field"><label>Fecha de compra</label><input id="pDate" type="date"></div>
     <div class="field"><label>Costo</label><input id="pCost" type="number" min="0"></div>
@@ -769,7 +769,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="field"><label>Stock</label><input id="pStock" type="number" min="0"></div>
     <div class="field"><label>Mínimo de reposición</label><input id="pMin" type="number" min="0"></div>
   </div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('productModal')">Cancelar</button><button class="btn primary" onclick="saveProduct()">Guardar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="productModal">Cancelar</button><button class="btn primary" data-click="saveProduct">Guardar</button></div>
 </div></div>
 
 <!-- MODAL: Editar abono -->
@@ -782,7 +782,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="field"><label>Medio</label><select id="peMethod"></select></div>
     <div class="field"><label>Referencia * (de la app del banco)</label><input id="peRef" required placeholder="Obligatoria"></div>
   </div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('payEditModal')">Cancelar</button><button class="btn primary" id="peSave" onclick="savePayEdit()">Guardar cambios</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="payEditModal">Cancelar</button><button class="btn primary" id="peSave" data-click="savePayEdit">Guardar cambios</button></div>
 </div></div>
 
 <!-- MODAL: Eliminar categoría con productos -->
@@ -790,7 +790,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <h2>Eliminar categoría</h2><input type="hidden" id="cdId">
   <p id="cdMsg" class="note"></p>
   <div class="field"><label>Mover los productos a</label><select id="cdTarget"></select></div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('catDelModal')">Cancelar</button><button class="btn danger" onclick="confirmDelCategory()">Mover y eliminar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="catDelModal">Cancelar</button><button class="btn danger" data-click="confirmDelCategory">Mover y eliminar</button></div>
 </div></div>
 
 <!-- MODAL: Kit -->
@@ -802,22 +802,22 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   </div>
   <h3>Componentes</h3>
   <div class="tablewrap" style="max-height:240px"><table class="adm"><thead><tr><th>Producto</th><th>Cantidad</th><th></th></tr></thead><tbody id="kComps"></tbody></table></div>
-  <div class="actions" style="margin-top:10px"><button class="btn" onclick="addKitRow()">+ Agregar producto al kit</button></div>
-  <div class="modal-actions"><button class="btn danger" id="kDel" onclick="delKit()" style="display:none">Eliminar kit</button><button class="btn" onclick="closeModal('kitModal')">Cancelar</button><button class="btn primary" onclick="saveKit()">Guardar kit</button></div>
+  <div class="actions" style="margin-top:10px"><button class="btn" data-click="addKitRow">+ Agregar producto al kit</button></div>
+  <div class="modal-actions"><button class="btn danger" id="kDel" data-click="delKit" style="display:none">Eliminar kit</button><button class="btn" data-click="closeModal" data-a1="kitModal">Cancelar</button><button class="btn primary" data-click="saveKit">Guardar kit</button></div>
 </div></div>
 
 <!-- MODAL: Bolsitas con saldo (Por cobrar hoy) -->
 <div id="debtsModal" class="modal-backdrop"><div class="modal">
   <h2>Por cobrar hoy</h2>
   <div id="debtsBody"></div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('debtsModal')">Cerrar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="debtsModal">Cerrar</button></div>
 </div></div>
 
 <!-- MODAL: Invitación de activación -->
 <div id="inviteModal" class="modal-backdrop"><div class="modal">
   <h2 id="invTitle">Invitar cliente</h2>
   <div id="invBody"></div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('inviteModal')">Cerrar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="inviteModal">Cerrar</button></div>
 </div></div>
 
 <!-- MODAL: Cliente -->
@@ -831,11 +831,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="field"><label>Estado</label><select id="cStatus"><option>Activo</option><option>Inactivo</option></select></div>
     <div class="field" id="cPinField"><label>PIN inicial (opcional)</label><input id="cPin" inputmode="numeric"></div>
   </div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('clientModal')">Cancelar</button><button class="btn primary" onclick="saveClient()">Guardar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="clientModal">Cancelar</button><button class="btn primary" data-click="saveClient">Guardar</button></div>
 </div></div>
 
 <!-- MODAL: Pedido -->
-<div id="orderModal" class="modal-backdrop"><div class="modal"><div id="orderBody"></div><div class="modal-actions"><button class="btn" onclick="closeModal('orderModal')">Cerrar</button></div></div></div>
+<div id="orderModal" class="modal-backdrop"><div class="modal"><div id="orderBody"></div><div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="orderModal">Cerrar</button></div></div></div>
 
 <!-- MODAL: Envío -->
 <div id="shipModal" class="modal-backdrop"><div class="modal">
@@ -843,7 +843,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <div class="fgrid">
     <div class="field"><label>Pago del envío</label><select id="shPay"><option value="adelantado">Adelantado</option><option value="por_cobrar">Por cobrar</option></select></div>
     <div class="field"><label>Monto</label><input id="shAmount" type="number" min="0"></div>
-    <div class="field"><label>Transportadora</label><select id="shCarrier" onchange="carrierChanged()"><option>Interrapidísimo</option><option>Envía</option><option>Coordinadora</option><option>Servientrega</option><option value="envío local">envío local</option><option value="otra">otra</option></select></div>
+    <div class="field"><label>Transportadora</label><select id="shCarrier" data-change="carrierChanged"><option>Interrapidísimo</option><option>Envía</option><option>Coordinadora</option><option>Servientrega</option><option value="envío local">envío local</option><option value="otra">otra</option></select></div>
     <div class="field" id="shCarrierOtherField" style="display:none"><label>Nombre de la transportadora</label><input id="shCarrierOther"></div>
     <div class="field"><label>Medidas del paquete (opcional)</label><input id="shDims"></div>
     <div class="field"><label>Ciudad</label><input id="shCity"></div>
@@ -851,7 +851,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="field"><label>Dirección de este envío</label><select id="shAddrKind"><option value="temporal">Temporal (no modifica la ficha del cliente)</option><option value="principal">Principal (actualiza la ficha del cliente)</option></select></div>
   </div>
   <div id="shHint" class="note" style="margin:10px 0"></div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('shipModal')">Cancelar</button><button class="btn" onclick="saveShipment('save')">Guardar</button><button class="btn primary" id="shSendBtn" onclick="saveShipment('send')">Enviar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="shipModal">Cancelar</button><button class="btn" data-click="saveShipment" data-a1="save">Guardar</button><button class="btn primary" id="shSendBtn" data-click="saveShipment" data-a1="send">Enviar</button></div>
 </div></div>
 
 <!-- MODAL: Descargar Excel consolidado -->
@@ -862,9 +862,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="field"><label>Desde</label><input id="exFrom" type="date"></div>
     <div class="field"><label>Hasta</label><input id="exTo" type="date"></div>
   </div>
-  <div style="display:flex;gap:8px;margin:10px 0"><button class="btn" onclick="exToggle(true)">Marcar todo</button><button class="btn" onclick="exToggle(false)">Quitar todo</button></div>
+  <div style="display:flex;gap:8px;margin:10px 0"><button class="btn" data-click="exToggle" data-a1="@true">Marcar todo</button><button class="btn" data-click="exToggle" data-a1="@false">Quitar todo</button></div>
   <div id="exChecks"></div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('exportModal')">Cancelar</button><button class="btn primary" id="exGo" onclick="downloadFullExcel()">⬇ Descargar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="exportModal">Cancelar</button><button class="btn primary" id="exGo" data-click="downloadFullExcel">⬇ Descargar</button></div>
 </div></div>
 
 <!-- MODAL: Aporte a objetivo -->
@@ -875,7 +875,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
     <div class="field"><label>Monto del aporte</label><input id="gpAmount" type="number" min="0"></div>
     <div class="field"><label>Fecha del ingreso</label><input id="gpDate" type="date"></div>
   </div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('goalPayModal')">Cancelar</button><button class="btn primary" onclick="saveGoalPayment()">Registrar aporte</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="goalPayModal">Cancelar</button><button class="btn primary" data-click="saveGoalPayment">Registrar aporte</button></div>
 </div></div>
 
 <div id="vProdList" role="listbox"></div>
@@ -884,7 +884,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <div class="modal-backdrop" id="buyersModal"><div class="modal">
   <h2>Clientes del producto</h2>
   <div id="buyersBody"></div>
-  <div class="modal-actions"><button class="btn" onclick="closeModal('buyersModal')">Cerrar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeModal" data-a1="buyersModal">Cerrar</button></div>
 </div></div>
 
 <!-- MODAL: Importar inventario -->
@@ -893,7 +893,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <p class="note">Nada se guarda hasta confirmar. En <b>existentes</b> la cantidad se suma al stock y se actualizan costo/envío/categoría/fecha; en <b>nuevos</b> define el stock inicial.</p>
   <div id="impSummary" class="note" style="margin:8px 0"></div>
   <div class="tablewrap" style="max-height:52vh"><table class="adm"><thead><tr><th>Estado</th><th>Producto</th><th>Barcode</th><th>Categoría</th><th>Costo</th><th>Envío</th><th>Cant.</th><th>Precio</th><th>Fecha compra</th><th>Avisos</th></tr></thead><tbody id="impBody"></tbody></table></div>
-  <div class="modal-actions"><button class="btn" onclick="closeInvImport()">Cerrar</button><button class="btn" onclick="closeInvImport()">Cancelar</button><button class="btn primary" id="impSaveBtn" onclick="confirmInventoryImport()">Guardar</button></div>
+  <div class="modal-actions"><button class="btn" data-click="closeInvImport">Cerrar</button><button class="btn" data-click="closeInvImport">Cancelar</button><button class="btn primary" id="impSaveBtn" data-click="confirmInventoryImport">Guardar</button></div>
 </div></div>
 
 <!-- MODAL: Borrado total -->
@@ -904,8 +904,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <div class="field"><label>Escribe la frase exacta para confirmar</label><input id="wipeConfirmText" type="text" placeholder="Estoy seguro de hacer el borrado" autocomplete="off"></div>
   <div class="err" id="wipeErr" style="min-height:18px; color:var(--danger); font-weight:700;"></div>
   <div class="modal-actions">
-    <button class="btn" onclick="closeModal('wipeModal')">Cancelar</button>
-    <button class="btn danger" id="wipeExecuteBtn" onclick="executeWipe()" disabled>Borrar todo permanentemente</button>
+    <button class="btn" data-click="closeModal" data-a1="wipeModal">Cancelar</button>
+    <button class="btn danger" id="wipeExecuteBtn" data-click="executeWipe" disabled>Borrar todo permanentemente</button>
   </div>
 </div></div>
 
@@ -922,26 +922,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <script src="/legal-docs.js?v=2"></script>
 <script src="/wallets.js?v=2"></script>
 <script src="/scanner.js?v=1"></script>
-<script src="/admin.js?v=38"></script>
-<script src="/finance.js?v=1"></script>
-<script>
-// Toggle de tema
-function toggleTheme() {
-  const html = document.documentElement;
-  const current = html.getAttribute('data-theme');
-  const next = current === 'dark' ? 'light' : 'dark';
-  html.setAttribute('data-theme', next);
-  localStorage.setItem('uiTheme', next);
-  document.getElementById('themeBtn').textContent = next === 'dark' ? '🌙' : '☀️';
-  if (document.getElementById('uiThemeSel')) document.getElementById('uiThemeSel').value = next;
-}
-(function() {
-  const saved = localStorage.getItem('uiTheme');
-  if (saved) {
-    document.documentElement.setAttribute('data-theme', saved);
-    document.getElementById('themeBtn').textContent = saved === 'dark' ? '🌙' : '☀️';
-  }
-})();
-</script>
+<script src="/admin.js?v=39"></script>
+<script src="/finance.js?v=2"></script>
+<script src="/admin-theme.js?v=1"></script>
+<script src="/actions.js?v=2"></script>
+<script src="/admin-actions.js?v=1"></script>
 </body>
 </html>

@@ -26,11 +26,11 @@
 <p class="note">Registra tus costos y gastos para conocer la utilidad neta real, y de ahí calcula tus reservas.</p>
 <div class="panel glass">
   <div class="oprange">
-    <div class="opseg" id="finPresets">${Object.keys(PRESETS).map(k => `<button class="btn" data-p="${k}" onclick="finPreset('${k}')">${PRESETS[k]}</button>`).join('')}</div>
+    <div class="opseg" id="finPresets">${Object.keys(PRESETS).map(k => `<button class="btn" data-p="${k}" data-click="finPreset" data-a1="${k}">${PRESETS[k]}</button>`).join('')}</div>
     <div class="opdates">
-      <label>Desde <input id="finFrom" type="date" aria-label="Desde" onchange="finDateChanged('from')"></label>
-      <label>Hasta <input id="finTo" type="date" aria-label="Hasta" onchange="finDateChanged('to')"></label>
-      <button class="btn" onclick="finApply()">Aplicar</button>
+      <label>Desde <input id="finFrom" type="date" aria-label="Desde" data-change="finDateChanged" data-change-a1="from"></label>
+      <label>Hasta <input id="finTo" type="date" aria-label="Hasta" data-change="finDateChanged" data-change-a1="to"></label>
+      <button class="btn" data-click="finApply">Aplicar</button>
     </div>
   </div>
   <div id="finRange" class="note" style="margin:6px 0 0"></div>
@@ -47,7 +47,7 @@
   function renderSubs() {
     const tabs = SUBTABS();
     if (!tabs.some(t => t[0] === FIN.tab)) FIN.tab = 'resumen';
-    put('finSubs', tabs.map(([id, n]) => `<button class="chip ${FIN.tab === id ? 'active' : ''}" onclick="finTab('${id}')">${n}</button>`).join(''));
+    put('finSubs', tabs.map(([id, n]) => `<button class="chip ${FIN.tab === id ? 'active' : ''}" data-click="finTab" data-a1="${id}">${n}</button>`).join(''));
   }
 
   window.finPreset = function (p) { clearTimeout(FIN.timer); const [f, t] = presetRange(p); $('finFrom').value = f; $('finTo').value = t; FIN.from = f; FIN.to = t; markPreset(); loadFinance(); };
@@ -75,7 +75,7 @@
       if (my !== FIN.req) return;                       // llegó una respuesta de un rango anterior
       FIN.sum = sum; FIN.exp = ex.expenses; FIN.cats = ex.categories; FIN.rec = rec; GOALS = goals; DONATIONS = dons; PRODUCTS = prods; ANALYTICS = an;
       FIN.loaded = true;
-    } catch (e) { if (my === FIN.req) { put('finBody', '<div class="empty">⚠ ' + esc(e.message) + ' <button class="btn" onclick="loadFinance()">↻ Reintentar</button></div>'); } return; }
+    } catch (e) { if (my === FIN.req) { put('finBody', '<div class="empty">⚠ ' + esc(e.message) + ' <button class="btn" data-click="loadFinance">↻ Reintentar</button></div>'); } return; }
     renderSubs(); renderBody();
   };
   window.finRefreshGoals = function () { if (FIN.loaded && FIN.tab === 'metas') renderBody(); };
@@ -115,7 +115,7 @@
   <div class="card"><div class="label">Reinversión sugerida${pc.reinvEnabled ? ' (' + pc.reinvPct + '%)' : ''}</div><div class="metric">${pc.reinvEnabled ? money(r.reinv) : 'Desactivada'}</div></div>
   <div class="card"><div class="label">Libre para ti</div><div class="metric" style="${r.libre < 0 ? 'color:var(--danger,#c0392b)' : ''}">${money(r.libre)}</div><div class="note">neta menos reservas</div></div>`;
     put('finBody', `
-${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a100)"><b>⚠ ${esc(warn)}</b> <button class="btn" onclick="finTab('gastos')">Registrar gasto</button></div>` : ''}
+${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a100)"><b>⚠ ${esc(warn)}</b> <button class="btn" data-click="finTab" data-a1="gastos">Registrar gasto</button></div>` : ''}
 <div class="grid cards3">
   <div class="card"><div class="label">Utilidad bruta</div><div class="metric">${money(f.bruta)}</div><div class="note">margen ${pct(f.bruta, f.ventas).toFixed(1)}%</div></div>
   <div class="card"><div class="label">Gastos del periodo</div><div class="metric">${money(f.gastos)}</div><div class="note">${S.gastos_por_categoria.reduce((a, c) => a + c.n, 0)} registro(s)</div></div>
@@ -143,7 +143,7 @@ ${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a1
     <div class="field"><label>Ofrenda (% utilidad neta)</label><input id="fcOfrenda" type="number" min="0" max="100" value="${pc.ofrendaPct}"></div>` : ''}
     <div class="field"><label>Reinversión sugerida</label><select id="fcReinv"><option value="1"${pc.reinvEnabled ? ' selected' : ''}>Habilitada</option><option value="0"${pc.reinvEnabled ? '' : ' selected'}>Deshabilitada</option></select></div>
     <div class="field"><label>% de reinversión</label><input id="fcReinvPct" type="number" min="0" max="100" value="${pc.reinvPct}"></div>
-    <div class="field"><label>&nbsp;</label><button class="btn primary" onclick="finSaveCfg()">Guardar porcentajes</button></div>
+    <div class="field"><label>&nbsp;</label><button class="btn primary" data-click="finSaveCfg">Guardar porcentajes</button></div>
   </div>
 </div>
 <div class="panel glass" style="margin-top:14px"><h2>Utilidad bruta, gastos y neta (12 meses)</h2><div id="finChSeries"></div></div>`);
@@ -177,7 +177,7 @@ ${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a1
     <div class="field"><label>Valor</label><input id="feAmount" type="number" min="0" value="${e ? e.amount : ''}"></div>
     <div class="field"><label>Medio de pago</label><select id="fePay"><option value="">—</option>${optList(PAY_DEF, e && e.payment_method)}</select></div>
     <div class="field" style="flex:2"><label>Nota</label><input id="feNote" maxlength="300" value="${e ? esc(e.note || '') : ''}"></div>
-    <div class="field"><label>&nbsp;</label><span><button class="btn primary" onclick="finSaveExpense()">${e ? 'Guardar cambios' : 'Registrar gasto'}</button>${e ? ' <button class="btn" onclick="finCancelEdit()">Cancelar</button>' : ''}</span></div>
+    <div class="field"><label>&nbsp;</label><span><button class="btn primary" data-click="finSaveExpense">${e ? 'Guardar cambios' : 'Registrar gasto'}</button>${e ? ' <button class="btn" data-click="finCancelEdit">Cancelar</button>' : ''}</span></div>
   </div>`;
   }
   function viewGastos() {
@@ -192,11 +192,11 @@ ${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a1
 <div class="panel glass" style="margin-top:14px">
   <h2>Gastos del periodo</h2>
   <div class="fgrid" style="align-items:end;margin-bottom:10px">
-    <div class="field"><label>Categoría</label><select id="ffCat" onchange="finFilter()"><option value="">Todas</option>${optList([...new Set(FIN.cats.concat(Object.keys(byCat)))].sort(), FIN.fCat)}</select></div>
-    <div class="field"><label>Buscar</label><input id="ffQ" value="${esc(FIN.fQ)}" placeholder="Concepto o nota" oninput="finFilter(true)"></div>
+    <div class="field"><label>Categoría</label><select id="ffCat" data-change="finFilter"><option value="">Todas</option>${optList([...new Set(FIN.cats.concat(Object.keys(byCat)))].sort(), FIN.fCat)}</select></div>
+    <div class="field"><label>Buscar</label><input id="ffQ" value="${esc(FIN.fQ)}" placeholder="Concepto o nota" data-input="finFilter" data-input-a1="@true"></div>
     <div class="field"><label>Total filtrado</label><div class="metric">${money(total)}</div></div>
   </div>
-  ${list.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Medio</th><th style="text-align:right">Valor</th><th>Nota</th><th></th></tr></thead><tbody>${list.map(e => `<tr><td>${esc(e.expense_date)}</td><td><b>${esc(e.concept)}</b>${e.recurring_id ? ' <span class="pill">fijo</span>' : ''}</td><td>${esc(e.category)}</td><td>${esc(e.payment_method || '—')}</td><td style="text-align:right">${money(e.amount)}</td><td>${esc(e.note || '')}</td><td class="acts"><button class="btn" onclick="finEditExpense('${e.id}')">Editar</button><button class="btn danger" onclick="finDelExpense('${e.id}')">Eliminar</button></td></tr>`).join('')}</tbody></table></div>`
+  ${list.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Medio</th><th style="text-align:right">Valor</th><th>Nota</th><th></th></tr></thead><tbody>${list.map(e => `<tr><td>${esc(e.expense_date)}</td><td><b>${esc(e.concept)}</b>${e.recurring_id ? ' <span class="pill">fijo</span>' : ''}</td><td>${esc(e.category)}</td><td>${esc(e.payment_method || '—')}</td><td style="text-align:right">${money(e.amount)}</td><td>${esc(e.note || '')}</td><td class="acts"><button class="btn" data-click="finEditExpense" data-a1="${e.id}">Editar</button><button class="btn danger" data-click="finDelExpense" data-a1="${e.id}">Eliminar</button></td></tr>`).join('')}</tbody></table></div>`
     : '<div class="empty">Sin gastos en este periodo con esos filtros.</div>'}
 </div>
 <div class="panel glass" style="margin-top:14px"><h2>Total por categoría</h2><div id="finChExpCat"></div></div>`);
@@ -234,13 +234,13 @@ ${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a1
     <div class="field"><label>Valor</label><input id="frAmount" type="number" min="0"></div>
     <div class="field"><label>Frecuencia</label><select id="frFreq"><option value="monthly">Mensual</option><option value="weekly">Semanal</option></select></div>
     <div class="field"><label>Primer cobro</label><input id="frStart" type="date" value="${today()}"></div>
-    <div class="field"><label>&nbsp;</label><button class="btn primary" onclick="finSaveRec()">Agregar</button></div>
+    <div class="field"><label>&nbsp;</label><button class="btn primary" data-click="finSaveRec">Agregar</button></div>
   </div>
   <div class="note" style="margin-top:6px">Si el primer cobro es una fecha pasada, se registran los periodos que ya vencieron.</div>
 </div>
 <div class="panel glass" style="margin-top:14px"><h2>Gastos fijos</h2>
   <div class="note" style="margin-bottom:8px">Costo fijo mensual equivalente (activos): <b>${money(mensual)}</b></div>
-  ${FIN.rec.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Concepto</th><th>Categoría</th><th>Frecuencia</th><th style="text-align:right">Valor</th><th>Próximo cobro</th><th>Estado</th><th></th></tr></thead><tbody>${FIN.rec.map(r => `<tr><td><b>${esc(r.concept)}</b></td><td>${esc(r.category)}</td><td>${r.frequency === 'weekly' ? 'Semanal' : 'Mensual'}</td><td style="text-align:right">${money(r.amount)}</td><td>${r.active ? esc(r.next_due) : '—'}</td><td>${r.active ? '<span class="pill ok">Activo</span>' : '<span class="pill">Pausado</span>'}</td><td class="acts"><button class="btn" onclick="finToggleRec('${r.id}',${!r.active})">${r.active ? 'Pausar' : 'Reanudar'}</button><button class="btn" onclick="finEditRec('${r.id}')">Editar valor</button><button class="btn danger" onclick="finDelRec('${r.id}')">Eliminar</button></td></tr>`).join('')}</tbody></table></div>`
+  ${FIN.rec.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Concepto</th><th>Categoría</th><th>Frecuencia</th><th style="text-align:right">Valor</th><th>Próximo cobro</th><th>Estado</th><th></th></tr></thead><tbody>${FIN.rec.map(r => `<tr><td><b>${esc(r.concept)}</b></td><td>${esc(r.category)}</td><td>${r.frequency === 'weekly' ? 'Semanal' : 'Mensual'}</td><td style="text-align:right">${money(r.amount)}</td><td>${r.active ? esc(r.next_due) : '—'}</td><td>${r.active ? '<span class="pill ok">Activo</span>' : '<span class="pill">Pausado</span>'}</td><td class="acts"><button class="btn" data-click="finToggleRec" data-a1="${r.id}" data-a2="@j:${!r.active}">${r.active ? 'Pausar' : 'Reanudar'}</button><button class="btn" data-click="finEditRec" data-a1="${r.id}">Editar valor</button><button class="btn danger" data-click="finDelRec" data-a1="${r.id}">Eliminar</button></td></tr>`).join('')}</tbody></table></div>`
     : '<div class="empty">Aún no tienes gastos fijos.</div>'}
 </div>`);
   }
@@ -277,7 +277,7 @@ ${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a1
 <div class="panel glass"><h2>Margen por producto</h2>
   <p class="note">Margen = precio − costo − envío de compra. Edita costos en Inventario.</p>
   <div class="fgrid" style="align-items:end;margin-bottom:10px">
-    <div class="field"><label>Alertar margen menor a (%)</label><input id="fmLow" type="number" min="0" max="100" value="${low}" onchange="FINLOW(this.value)"></div>
+    <div class="field"><label>Alertar margen menor a (%)</label><input id="fmLow" type="number" min="0" max="100" value="${low}" data-change="FINLOW" data-change-a1="@value"></div>
     <div class="field"><label>Resumen</label><div><b>${n('loss')}</b> en pérdida · <b>${n('low')}</b> margen bajo · <b>${n('nocost')}</b> sin costo</div></div>
   </div>
   ${n('nocost') ? `<div class="note" style="margin-bottom:8px">⚠ Los productos «sin costo» inflan tu utilidad: se venden como si fueran 100% ganancia.</div>` : ''}
@@ -315,9 +315,9 @@ ${warn ? `<div class="panel glass" style="border-left:4px solid var(--warn,#e0a1
     <div class="field"><label>Certificado / comprobante</label><input id="fdCert"></div>
     <div class="field"><label>Fecha</label><input id="fdDate" type="date" value="${today()}"></div>
     <div class="field"><label>Nota</label><input id="fdNote"></div>
-    <div class="field"><label>&nbsp;</label><button class="btn primary" onclick="finSaveDonation()">Registrar</button></div>
+    <div class="field"><label>&nbsp;</label><button class="btn primary" data-click="finSaveDonation">Registrar</button></div>
   </div>
-  <div id="finDonList" style="margin-top:14px">${DONATIONS.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Tipo</th><th>Entidad</th><th style="text-align:right">Valor</th><th>Certificado</th><th>Nota</th><th></th></tr></thead><tbody>${DONATIONS.map(d => `<tr><td>${esc(String(d.donation_date).slice(0, 10))}</td><td>${esc(KIND_LABEL[d.kind] || 'Donación')}</td><td><b>${esc(d.entity)}</b></td><td style="text-align:right">${money(d.amount)}</td><td>${esc(d.certificate || '—')}</td><td>${esc(d.note || '')}</td><td class="acts"><button class="btn danger" onclick="finDelDonation('${d.id}')">Eliminar</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Sin entregas registradas.</p>'}</div>
+  <div id="finDonList" style="margin-top:14px">${DONATIONS.length ? `<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Tipo</th><th>Entidad</th><th style="text-align:right">Valor</th><th>Certificado</th><th>Nota</th><th></th></tr></thead><tbody>${DONATIONS.map(d => `<tr><td>${esc(String(d.donation_date).slice(0, 10))}</td><td>${esc(KIND_LABEL[d.kind] || 'Donación')}</td><td><b>${esc(d.entity)}</b></td><td style="text-align:right">${money(d.amount)}</td><td>${esc(d.certificate || '—')}</td><td>${esc(d.note || '')}</td><td class="acts"><button class="btn danger" data-click="finDelDonation" data-a1="${d.id}">Eliminar</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Sin entregas registradas.</p>'}</div>
 </div>`);
     chartBars('finChDz', calc.map(c => mesLabel(c.month)), [
       { name: 'Calculado', values: calc.map(c => c.diezmo + c.ofrenda), color: CH_COLORS[0] },
@@ -374,8 +374,8 @@ ${pc.reinvEnabled ? '' : '<div class="panel glass"><b>La reinversión sugerida e
   <div class="fgrid" style="align-items:end">
     <div class="field" style="flex:2"><label>Nombre de la meta</label><input id="gcName"></div>
     <div class="field"><label>Monto meta</label><input id="gcTarget" type="number" min="0"></div>
-    <div class="field"><label>&nbsp;</label><button class="btn primary" onclick="saveGoal()">Agregar meta</button></div>
-    <div class="field"><label>&nbsp;</label><button class="btn" onclick="openGoalPay()">+ Registrar aporte</button></div>
+    <div class="field"><label>&nbsp;</label><button class="btn primary" data-click="saveGoal">Agregar meta</button></div>
+    <div class="field"><label>&nbsp;</label><button class="btn" data-click="openGoalPay">+ Registrar aporte</button></div>
   </div>
   <div id="goalsCfg" style="margin-top:14px"></div>
 </div>`);
@@ -383,7 +383,7 @@ ${pc.reinvEnabled ? '' : '<div class="panel glass"><b>La reinversión sugerida e
   }
   window.renderGoalsCfg = function () {
     put('goalsCfg', GOALS.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>Meta</th><th>Avance</th><th>Meta</th><th>Aportado</th><th>Activa</th><th></th></tr></thead><tbody>' +
-      GOALS.map(g => { const p = g.target > 0 ? Math.min(100, g.contributed / g.target * 100) : 0; return `<tr><td><b>${esc(g.name)}</b></td><td style="min-width:140px"><span class="bar" style="display:block"><b style="display:block;height:8px;border-radius:4px;width:${p.toFixed(1)}%;background:${p >= 100 ? 'var(--ok)' : CH_COLORS[0]}"></b></span><span class="note">${p.toFixed(0)}%</span></td><td>${money(g.target)}</td><td>${money(g.contributed)}</td><td>${g.active ? '<span class="pill ok">Sí</span>' : '<span class="pill">No</span>'}</td><td class="acts"><button class="btn" onclick="toggleGoal('${g.id}',${!g.active})">${g.active ? 'Inactivar' : 'Activar'}</button><button class="btn" onclick="editGoal('${g.id}')">Editar</button><button class="btn danger" onclick="delGoal('${g.id}')">Eliminar</button></td></tr>`; }).join('') + '</tbody></table></div>'
+      GOALS.map(g => { const p = g.target > 0 ? Math.min(100, g.contributed / g.target * 100) : 0; return `<tr><td><b>${esc(g.name)}</b></td><td style="min-width:140px"><span class="bar" style="display:block"><b style="display:block;height:8px;border-radius:4px;width:${p.toFixed(1)}%;background:${p >= 100 ? 'var(--ok)' : CH_COLORS[0]}"></b></span><span class="note">${p.toFixed(0)}%</span></td><td>${money(g.target)}</td><td>${money(g.contributed)}</td><td>${g.active ? '<span class="pill ok">Sí</span>' : '<span class="pill">No</span>'}</td><td class="acts"><button class="btn" data-click="toggleGoal" data-a1="${g.id}" data-a2="@j:${!g.active}">${g.active ? 'Inactivar' : 'Activar'}</button><button class="btn" data-click="editGoal" data-a1="${g.id}">Editar</button><button class="btn danger" data-click="delGoal" data-a1="${g.id}">Eliminar</button></td></tr>`; }).join('') + '</tbody></table></div>'
       : '<p class="note">Sin metas aún (máximo 3).</p>');
   };
   window.saveGoal = async function () {

@@ -63,10 +63,10 @@ export async function kitProductIds(kitId: string, db: Queryable = pool): Promis
 }
 
 /** Totales de una bolsita */
-export async function getOrderTotals(orderId: string) {
-  const { rows: [t] } = await pool.query(
+export async function getOrderTotals(orderId: string, db: Queryable = pool) {
+  const { rows: [t] } = await db.query(
     `SELECT COALESCE(SUM(price * quantity),0)::float AS total FROM order_items WHERE order_id = $1`, [orderId]);
-  const { rows: [p] } = await pool.query(
+  const { rows: [p] } = await db.query(
     `SELECT COALESCE(SUM(amount),0)::float AS paid FROM payments WHERE order_id = $1`, [orderId]);
   const total = Number(t.total), paid = Number(p.paid);
   return { total, paid, balance: Math.max(0, total - paid) };
@@ -76,11 +76,62 @@ export const money = (n: number) =>
   new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n);
 
 /** Crea la ficha de logística cuando un pedido queda Pagado (si no existe) */
-export async function ensureShipmentFor(orderId: string, portfolioId: string): Promise<string | null> {
-  const { rows: [ex] } = await pool.query(`SELECT id FROM shipments WHERE order_id = $1`, [orderId]);
+export async function ensureShipmentFor(orderId: string, portfolioId: string, db: Queryable = pool): Promise<string | null> {
+  const { rows: [ex] } = await db.query(`SELECT id FROM shipments WHERE order_id = $1`, [orderId]);
   if (ex) return ex.id;
-  const { rows: [s] } = await pool.query(
+  const { rows: [s] } = await db.query(
     `INSERT INTO shipments (portfolio_id, order_id, status) VALUES ($1, $2, 'por_enviar') RETURNING id`,
     [portfolioId, orderId]);
   return s?.id || null;
+}
+
+/* ═══════════ Bolsitas en borrador: vencimiento y límites ═══════════ */
+
+/**
+ * Vence TODAS las bolsitas en borrador cuyo plazo ya pasó (de cualquier cliente y tienda) y libera su stock.
+ * Antes solo se vencían cuando el mismo cliente volvía a entrar: una bolsita abandonada bloqueaba el stock para siempre.
+ * Se ejecuta cada minuto desde index.ts. Devuelve las tiendas afectadas (para avisar que cambió el stock).
+ */
+export async function expireStaleDrafts(db: Queryable = pool): Promise<string[]> {
+  const { rows } = await db.query(
+    `UPDATE orders SET status = 'expired', updated_at = NOW()
+      WHERE status = 'draft' AND expires_at IS NOT NULL AND expires_at < NOW()
+      RETURNING portfolio_id`);
+  return [...new Set<string>(rows.map((r: any) => String(r.portfolio_id)))];
+}
+
+/** Horas que una bolsita en borrador aparta el stock sin abono (configurable por tienda: 1 a 48; por defecto 12). */
+export const DEFAULT_HOLD_HOURS = 12;
+/** Unidades máximas de un mismo producto/kit que un cliente puede tener SIN PAGAR (0 = sin límite; por defecto 10). */
+export const DEFAULT_MAX_QTY_PER_CLIENT = 10;
+
+export const cleanHoldHours = (v: unknown) => Math.min(48, Math.max(1, Math.floor(Number(v)) || DEFAULT_HOLD_HOURS));
+export const cleanMaxQty = (v: unknown) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n >= 0 ? Math.min(100000, n) : DEFAULT_MAX_QTY_PER_CLIENT;
+};
+
+/** Reglas de bolsitas de una tienda (con sus valores por defecto si la tienda no las ha configurado). */
+export async function draftRules(portfolioId: string, db: Queryable = pool) {
+  const { rows } = await db.query(
+    `SELECT key, value FROM settings WHERE portfolio_id = $1 AND key IN ('draft_hold_hours', 'max_qty_per_client')`, [portfolioId]);
+  const m: Record<string, string> = {};
+  rows.forEach((r: any) => { m[r.key] = r.value; });
+  return {
+    holdHours: m.draft_hold_hours !== undefined ? cleanHoldHours(m.draft_hold_hours) : DEFAULT_HOLD_HOURS,
+    maxQtyPerClient: m.max_qty_per_client !== undefined ? cleanMaxQty(m.max_qty_per_client) : DEFAULT_MAX_QTY_PER_CLIENT,
+  };
+}
+
+/** Unidades de un producto o kit que el cliente tiene apartadas y aún sin pagar (bolsitas abiertas y vigentes). */
+export async function clientUnpaidQty(clientId: string, productId: string | null, kitId: string | null, db: Queryable = pool): Promise<number> {
+  const { rows: [r] } = await db.query(
+    `SELECT COALESCE(SUM(oi.quantity), 0)::int AS q
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+      WHERE o.client_id = $1::uuid
+        AND o.status IN ('draft', 'pending_confirm', 'apartada')
+        AND NOT (o.status = 'draft' AND o.expires_at IS NOT NULL AND o.expires_at < NOW())
+        AND oi.product_id IS NOT DISTINCT FROM $2::uuid AND oi.kit_id IS NOT DISTINCT FROM $3::uuid`,
+    [clientId, productId, kitId]);
+  return Number(r.q);
 }

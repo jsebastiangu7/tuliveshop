@@ -125,4 +125,8 @@ export async function ensureSchema() {
       UPDATE products SET live_code = gen_live_code(r.portfolio_id) WHERE id = r.id;
     END LOOP; END $b$`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS products_live_code_uq ON products (portfolio_id, live_code)`);
+  // Vencimiento global de bolsitas en borrador (barrido cada minuto en index.ts)
+  await pool.query(`CREATE INDEX IF NOT EXISTS orders_draft_expiry_idx ON orders (expires_at) WHERE status = 'draft'`);
+  // Búsqueda de referencias de transacción repetidas (mismo criterio que normRef en services/payments.ts)
+  await pool.query(`CREATE INDEX IF NOT EXISTS payments_reference_idx ON payments (portfolio_id, (regexp_replace(lower(coalesce(reference, '')), '[^0-9a-z]', '', 'g')))`);
 }

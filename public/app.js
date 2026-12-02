@@ -493,7 +493,7 @@ function joinRoom() {
 }
 function initSocket() {
   if (!window.io) return;
-  socket = io();
+  socket = io({ auth: (cb) => cb({ token: localStorage.getItem('token') || '' }) });   // el servidor exige sesión para eventos privados
   socket.on('connect', joinRoom);
   socket.on('stock-updated', () => {
     const active = document.querySelector('.view.active');

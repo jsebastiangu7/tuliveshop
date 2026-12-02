@@ -34,7 +34,7 @@
   function start() {
     if (!window.io) { setTimeout(start, 400); return; }
     if (socket) return;
-    socket = io();
+    socket = io({ auth: (cb) => cb({ token: localStorage.getItem('token') || '' }) });   // el servidor exige sesión para eventos privados
     const pf = portfolio();
     socket.on('connect', () => { if (pf && pf.id) socket.emit('join-portfolio', pf.id); });
     socket.on('payment-reported', (p) => {

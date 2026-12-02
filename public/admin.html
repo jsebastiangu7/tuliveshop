@@ -683,6 +683,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
         </div>
         <div class="field"><label>WhatsApp (con código de país)</label><input id="gWa"></div>
         <div class="field"><label>Abono mínimo (COP)</label><input id="gMin" type="number" min="0"></div>
+        <div class="field"><label>Horas que se aparta una bolsita sin abono</label><input id="gHold" type="number" min="1" max="48" title="Pasado este tiempo sin abono, la bolsita vence y su stock se libera (1 a 48 horas)"></div>
+        <div class="field"><label>Máx. unidades por producto y cliente sin pagar (0 = sin límite)</label><input id="gMaxQty" type="number" min="0" title="Evita que una sola cuenta aparte todo el inventario sin pagar"></div>
         <div class="field"><label>Iniciales numeración</label><input id="gPrefix" maxlength="6" style="text-transform:uppercase"></div>
         <div class="field"><label>Número de inicio</label><input id="gStart" type="number" min="1"></div>
         <div class="field"><label>Dígitos</label><input id="gDigits" type="number" min="3" max="8"></div>
@@ -910,7 +912,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 <script src="/legal-docs.js?v=2"></script>
 <script src="/wallets.js?v=1"></script>
 <script src="/scanner.js?v=1"></script>
-<script src="/admin.js?v=34"></script>
+<script src="/admin.js?v=35"></script>
 <script src="/finance.js?v=1"></script>
 <script>
 // Toggle de tema

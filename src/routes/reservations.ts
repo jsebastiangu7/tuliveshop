@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import type { AuthRequest } from '../middleware/auth.js';
-import { emitPortfolio } from '../realtime.js';
+import { emitAdmins } from '../realtime.js';
 import { pushToPortfolio, pushToUsers } from '../services/push.js';
 
 const router = Router();
@@ -33,7 +33,7 @@ router.post('/', authenticate, requireRole('client'), async (req: AuthRequest, r
        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5) RETURNING id`,
       [portfolioId, req.user!.id, product_id || null, kit_id || null, qty]);
 
-    emitPortfolio(portfolioId, 'reservation-request', { id: r.id, item: own.rows[0].name, quantity: qty });
+    emitAdmins(portfolioId, 'reservation-request', { id: r.id, item: own.rows[0].name, quantity: qty });
     void pushToPortfolio(portfolioId, 'admin', {
       title: '🔖 Solicitud de reserva',
       body: `${own.rows[0].name} × ${qty}`,

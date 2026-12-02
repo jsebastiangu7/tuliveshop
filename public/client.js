@@ -364,11 +364,11 @@ async function loadCfg() {
 function applyStoreTheme() {
   try {
     const th = TLSTheme.sanitize(CFG && CFG.theme);
-    if (th) TLSTheme.apply(th); else TLSTheme.reset();
-    TLSTheme.cacheSet(slug, th);
+    if (th) TLSTheme.apply(th, CFG.ui_style); else TLSTheme.reset(CFG.ui_style);
+    TLSTheme.cacheSet(slug, th, CFG.ui_style);
   } catch (_) {}
 }
-try { const th0 = TLSTheme.cacheGet(slug); if (th0) TLSTheme.apply(th0); } catch (_) {}
+try { TLSTheme.applyCached(slug); } catch (_) {}
 
 function renderBagBar(cur) {
   const b = $('bagBar'); if (!b) return;

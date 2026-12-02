@@ -11,6 +11,8 @@ const $ = (id) => document.getElementById(id);
 const put = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
 const money = (n) => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(n) || 0);
 /** Fecha AAAA-MM-DD (sin hora) → dd-mm-aaaa */
+/** Ícono SVG del set del panel (public/icons.svg, Lucide). Uso: ic('camera') + ' Escanear' */
+const ic = (n) => '<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=1#' + n + '"/></svg>';
 const fmtDMY = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
 /** dd-mm-aaaa (o dd/mm/aaaa) → AAAA-MM-DD; '' si no es válida */
 const parseDMY = (v) => { const m = String(v || '').trim().match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/); if (!m) return ''; const d = +m[1], mo = +m[2], y = +m[3]; const t = new Date(Date.UTC(y, mo - 1, d)); return (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d) ? y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0') : ''; };
@@ -37,7 +39,7 @@ async function api(path, opts = {}) {
   if (res.status === 401 && !path.includes('/auth/')) { logout(); throw new Error('Sesión vencida: ingresa de nuevo'); }
   if (!res.ok) { const err = new Error(data.error || 'Error ' + res.status); err.status = res.status; err.code = data.code; err.data = data; throw err; }
   if (path === '/api/admin/settings' && !opts.method && typeof TLSTheme !== 'undefined') {
-    try { var th = TLSTheme.sanitize(data.theme); if (th) TLSTheme.apply(th); else TLSTheme.reset(); TLSTheme.cacheSet('admin', th); } catch (e) {}
+    try { var th = TLSTheme.sanitize(data.theme); if (th) TLSTheme.apply(th, data.ui_style); else TLSTheme.reset(data.ui_style); TLSTheme.cacheSet('admin', th, data.ui_style); } catch (e) {}
   }
   return data;
 }
@@ -202,14 +204,14 @@ function ensureExtraUI() {
   injectStyleOnce(); ensureXLSX();
   const invTb = document.querySelector('#view-inv .toolbar');
   if (invTb && !$('btnInvTpl')) {
-    invTb.insertAdjacentHTML('beforeend', `<button class="btn" id="btnInvTpl" data-click="downloadInventoryTemplate">Plantilla Excel</button><button class="btn" id="btnInvLoad" data-click="clickInput" data-a1="invImportFile">📥 Cargar inventario</button><input type="file" id="invImportFile" accept=".xlsx,.xls,.csv" style="display:none" data-change="handleInventoryFile" data-change-a1="@event"><button class="btn" data-click="exportInventoryExcel">⬇ Excel</button>`);
+    invTb.insertAdjacentHTML('beforeend', `<button class="btn" id="btnInvTpl" data-click="downloadInventoryTemplate">Plantilla Excel</button><button class="btn" id="btnInvLoad" data-click="clickInput" data-a1="invImportFile">${ic('upload')} Cargar inventario</button><input type="file" id="invImportFile" accept=".xlsx,.xls,.csv" style="display:none" data-change="handleInventoryFile" data-change-a1="@event"><button class="btn" data-click="exportInventoryExcel">${ic('download')} Excel</button>`);
   }
   const ordTb = document.querySelector('#view-orders .toolbar');
-  if (ordTb && !$('btnOrdXlsx')) ordTb.insertAdjacentHTML('beforeend', `<button class="btn" id="btnOrdXlsx" data-click="exportOrdersExcel">⬇ Excel</button>`);
+  if (ordTb && !$('btnOrdXlsx')) ordTb.insertAdjacentHTML('beforeend', `<button class="btn" id="btnOrdXlsx" data-click="exportOrdersExcel">${ic('download')} Excel</button>`);
   const cliTb = document.querySelector('#view-clients .toolbar');
-  if (cliTb && !$('btnCliXlsx')) cliTb.insertAdjacentHTML('beforeend', `<button class="btn" id="btnCliXlsx" data-click="exportClientsExcel">⬇ Excel</button>`);
+  if (cliTb && !$('btnCliXlsx')) cliTb.insertAdjacentHTML('beforeend', `<button class="btn" id="btnCliXlsx" data-click="exportClientsExcel">${ic('download')} Excel</button>`);
   const logisView = $('view-logis');
-  if (logisView && !$('btnLogXlsx')) logisView.querySelector('h1').insertAdjacentHTML('afterend', `<div class="toolbar"><button class="btn" id="btnLogXlsx" data-click="exportShipmentsExcel">⬇ Excel envíos</button></div>`);
+  if (logisView && !$('btnLogXlsx')) logisView.querySelector('h1').insertAdjacentHTML('afterend', `<div class="toolbar"><button class="btn" id="btnLogXlsx" data-click="exportShipmentsExcel">${ic('download')} Excel envíos</button></div>`);
   if (!$('invImportModal')) {
     document.body.insertAdjacentHTML('beforeend', `
 <div id="invImportModal" class="modal-backdrop"><div class="modal" style="width:min(1080px,100%)">
@@ -619,8 +621,8 @@ function renderOverview(d) {
   put('opRange', (d.from === d.to ? `<b>${fmtDay(d.from)}</b>` : `<b>${fmtDay(d.from)}</b> → <b>${fmtDay(d.to)}</b>`) + ` · se compara con ${pv.from === pv.to ? fmtDay(pv.from) : fmtDay(pv.from) + ' → ' + fmtDay(pv.to)}. «Por cobrar» y las alertas muestran el estado de hoy.`);
   const al = d.alerts;
   const chip = (n, txt, tab, warn) => n > 0 ? `<button class="opchip ${warn ? 'warn' : ''}" data-click="showTab" data-a1="${tab}"><b>${n}</b> ${txt}</button>` : '';
-  const chips = [chip(al.reportesPendientes, '💰 abonos por confirmar', 'abonos', true), chip(al.porEnviar, '🚚 por enviar', 'logis'), chip(al.porVencer, '⏳ por vencer (48 h)', 'orders', true), chip(al.agotados, '📦 agotados', 'inv', true), chip(al.stockBajo - al.agotados, '⚠ stock bajo', 'inv')].join('');
-  put('opAlerts', '<div class="opchips">' + (chips || '<span class="opchip ok">✔ Sin pendientes urgentes</span>') + '</div>');
+  const chips = [chip(al.reportesPendientes, ic('wallet') + ' abonos por confirmar', 'abonos', true), chip(al.porEnviar, ic('truck') + ' por enviar', 'logis'), chip(al.porVencer, ic('hourglass') + ' por vencer (48 h)', 'orders', true), chip(al.agotados, ic('package') + ' agotados', 'inv', true), chip(al.stockBajo - al.agotados, ic('triangle-alert') + ' stock bajo', 'inv')].join('');
+  put('opAlerts', '<div class="opchips">' + (chips || '<span class="opchip ok">' + ic('check') + ' Sin pendientes urgentes</span>') + '</div>');
   // Conversión: de los pedidos creados en el rango (sin borradores), cuántos llegaron a pagados o más
   const st = {}; d.byStatus.forEach(r => { st[r.status] = (st[r.status] || 0) + r.n; });
   const pagados = (st.paid || 0) + (st.shipped || 0) + (st.delivered || 0);
@@ -641,7 +643,7 @@ function renderOverview(d) {
     kpi('', 'Capital a reponer', money(k.costo), '<span class="note">costo de lo vendido</span>') +
     kpi('', 'Clientes', k.clientesActivos.toLocaleString('es-CO'), `<span class="note">${k.clientesNuevos} nuevo(s) en el rango</span>`) +
     '</div>');
-  put('opEmpty', (k.pedidos === 0 && k.cobrado === 0) ? '<div class="opempty">📭 No hay ventas ni abonos en este rango. Prueba con <button class="opchip" data-click="opPreset" data-a1="anio">Este año</button> o <button class="opchip" data-click="opPreset" data-a1="todo">Todo</button>.</div>' : '');
+  put('opEmpty', (k.pedidos === 0 && k.cobrado === 0) ? '<div class="opempty">' + ic('inbox') + 'No hay ventas ni abonos en este rango. Prueba con <button class="opchip" data-click="opPreset" data-a1="anio">Este año</button> o <button class="opchip" data-click="opPreset" data-a1="todo">Todo</button>.</div>' : '');
   const s = d.series;
   const lab = s.unit === 'd' ? s.labels.map(x => x.slice(8, 10) + '/' + x.slice(5, 7)) : s.unit === 'm' ? s.labels.map(mesLabel) : s.labels;
   chartBars('opSeries', lab, [{ name: 'Ventas', values: s.ventas, color: CH_COLORS[0] }, { name: 'Cobrado', values: s.cobrado, color: CH_COLORS[2] }], { label: 'Ventas y cobrado' });
@@ -697,7 +699,7 @@ async function downloadFullExcel() {
     XLSX.writeFile(wb, 'TuLiveShop_' + from + '_a_' + to + '.xlsx');
     closeModal('exportModal'); toast('✔ Excel descargado');
   } catch (e) { toast('⚠ ' + e.message); }
-  btn.disabled = false; btn.textContent = '⬇ Descargar';
+  btn.disabled = false; btn.innerHTML = ic('download') + ' Descargar';
 }
 
 /* ---------- Dashboard ---------- */
@@ -797,7 +799,7 @@ function renderProfitBox() {
   <div class="card"><div class="label">Reinversión sugerida (${pc.reinvPct}%)</div><div class="metric">${pc.reinvEnabled ? money(reinvS) : 'Desactivada'}</div>
     <div class="note">real invertido: ${money(reinvR)}</div></div>
 </div>
-<div class="note" style="margin-top:8px">Utilidad ${y}: <b>${money(utilY)}</b>. Edita porcentajes en el menú 👑 → Configuración.</div>`;
+<div class="note" style="margin-top:8px">Utilidad ${y}: <b>${money(utilY)}</b>. Edita porcentajes en el menú ${ic('crown')} → Configuración.</div>`;
 }
 function renderGoalsBox() {
   const el = $('goalsBox'); if (!el) return;
@@ -976,7 +978,7 @@ async function loadManualPay() {
     (pays.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>Fecha</th><th>Cliente</th><th>Bolsita</th><th>Medio</th><th>Referencia</th><th>Valor</th><th></th></tr></thead><tbody>' +
       pays.map(p => p.kind === 'discount'
         ? `<tr><td>${esc(fmtDMY(p.payment_date) || String(p.payment_date).slice(0, 10))}</td><td>${esc(p.client_name || '')}</td><td><b>${esc(p.order_number)}</b></td><td><span class="pill warn">Descuento aplicado</span></td><td>${p.percent ? esc(Number(p.percent) + '%') : ''}${p.note ? ' ' + esc(p.note) : ''}</td><td><b>− ${money(p.amount)}</b></td><td class="acts"><button class="btn danger" data-click="delDiscountManual" data-a1="${p.id}">✕</button></td></tr>`
-        : `<tr><td>${esc(fmtDMY(p.payment_date) || String(p.payment_date).slice(0, 10))}</td><td>${esc(p.client_name || '')}</td><td><b>${esc(p.order_number)}</b></td><td>${esc(p.method || '')}</td><td>${esc(p.reference || p.note || '')}</td><td><b>${money(p.amount)}</b></td><td class="acts"><button class="btn" data-click="editManualPay" data-a1="${p.id}">✏️ Editar</button><button class="btn danger" data-click="delManualPay" data-a1="${p.id}">✕</button></td></tr>`).join('') +
+        : `<tr><td>${esc(fmtDMY(p.payment_date) || String(p.payment_date).slice(0, 10))}</td><td>${esc(p.client_name || '')}</td><td><b>${esc(p.order_number)}</b></td><td>${esc(p.method || '')}</td><td>${esc(p.reference || p.note || '')}</td><td><b>${money(p.amount)}</b></td><td class="acts"><button class="btn" data-click="editManualPay" data-a1="${p.id}">${ic('pencil')} Editar</button><button class="btn danger" data-click="delManualPay" data-a1="${p.id}">✕</button></td></tr>`).join('') +
       '</tbody></table></div>' : '<p class="note">Aún no hay abonos.</p>'));
   DISC_BASE.mp = () => { const o = MP_ORDERS.find(x => x.id === $('mpOrder').value); return o ? Number(o.subtotal || o.total || 0) : 0; };
   mpFilter();
@@ -1208,7 +1210,7 @@ async function delProduct(id) {
 async function loadKits() { await fetchCaches(); renderKits(); }
 function renderKits() {
   put('kitsTable', KITS.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>Kit</th><th>Componentes</th><th>Precio</th><th>Disponibles</th><th>Acciones</th></tr></thead><tbody>' +
-    KITS.map(k => `<tr><td><b>🎁 ${esc(k.name)}</b></td><td>${(k.components || []).map(c => c.quantity + '× ' + esc(c.product_name)).join(' · ')}</td><td>${money(k.price)}</td><td>${k.available}</td><td class="acts"><button class="btn" data-click="openKit" data-a1="${k.id}">Editar</button><button class="btn danger" data-click="delKitDirect" data-a1="${k.id}">Eliminar</button></td></tr>`).join('') +
+    KITS.map(k => `<tr><td><b>${ic('gift')} ${esc(k.name)}</b></td><td>${(k.components || []).map(c => c.quantity + '× ' + esc(c.product_name)).join(' · ')}</td><td>${money(k.price)}</td><td>${k.available}</td><td class="acts"><button class="btn" data-click="openKit" data-a1="${k.id}">Editar</button><button class="btn danger" data-click="delKitDirect" data-a1="${k.id}">Eliminar</button></td></tr>`).join('') +
     '</tbody></table></div>' : '<p class="note">Aún no hay kits.</p>');
 }
 function openKit(id) {
@@ -1293,9 +1295,9 @@ function renderClients() {
   const q = ($('cliSearch') ? $('cliSearch').value : '').toLowerCase();
   const list = CLIENTS.filter(c => !q || (c.name + ' ' + (c.whatsapp || '')).toLowerCase().includes(q));
   put('clientsTable', '<div class="tablewrap"><table class="adm"><thead><tr><th>Cliente</th><th>WhatsApp</th><th>Ciudad</th><th>Dirección</th><th>Estado</th><th>Acceso</th><th>Pedidos</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Acciones</th></tr></thead><tbody>' +
-    (list.length ? list.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.whatsapp || '—')}</td><td>${esc(c.city || '—')}</td><td>${esc(c.address || '—')}</td><td>${c.status === 'Activo' ? '<span class="pill ok">Activo</span>' : '<span class="pill danger">Inactivo</span>'}</td><td>${c.activated ? '<span class="pill ok">Activada</span>' : '<span class="pill">Sin activar</span>'}</td><td>${c.orders}</td><td>${money(c.total)}</td><td>${money(c.paid)}</td><td>${money(c.balance)}</td><td class="acts"><button class="btn" data-click="openClient" data-a1="${c.id}">Editar</button><button class="btn" data-click="inviteClient" data-a1="${c.id}">${c.activated ? '🔑 Nuevo acceso' : '📲 Invitar'}</button></td></tr>`).join('') : '<tr><td colspan="11" class="empty">Sin clientes.</td></tr>') + '</tbody></table></div>');
+    (list.length ? list.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.whatsapp || '—')}</td><td>${esc(c.city || '—')}</td><td>${esc(c.address || '—')}</td><td>${c.status === 'Activo' ? '<span class="pill ok">Activo</span>' : '<span class="pill danger">Inactivo</span>'}</td><td>${c.activated ? '<span class="pill ok">Activada</span>' : '<span class="pill">Sin activar</span>'}</td><td>${c.orders}</td><td>${money(c.total)}</td><td>${money(c.paid)}</td><td>${money(c.balance)}</td><td class="acts"><button class="btn" data-click="openClient" data-a1="${c.id}">Editar</button><button class="btn" data-click="inviteClient" data-a1="${c.id}">${c.activated ? ic('key-round') + ' Nuevo acceso' : ic('message-circle') + ' Invitar'}</button></td></tr>`).join('') : '<tr><td colspan="11" class="empty">Sin clientes.</td></tr>') + '</tbody></table></div>');
 }
-function renderInvBtn() { const b = $('invPendBtn'); if (!b) return; const n = CLIENTS.filter(c => !c.activated && c.status === 'Activo' && c.whatsapp).length; b.textContent = '📲 Invitar pendientes (' + n + ')'; b.disabled = !n; }
+function renderInvBtn() { const b = $('invPendBtn'); if (!b) return; const n = CLIENTS.filter(c => !c.activated && c.status === 'Activo' && c.whatsapp).length; b.innerHTML = ic('message-circle') + ' Invitar pendientes (' + n + ')'; b.disabled = !n; }
 async function inviteClient(id) {
   try {
     const r = await api('/api/admin/clients/' + id + '/invite', { method: 'POST' });
@@ -1349,7 +1351,7 @@ async function loadOrders() {
   const rows = await api('/api/admin/orders?' + new URLSearchParams({ q, status: f }));
   ORDERS = rows;
   put('ordersTable', rows.length ? '<div class="tablewrap"><table class="adm"><thead><tr><th>N.º</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Ítems</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Acciones</th></tr></thead><tbody>' +
-    rows.map(o => `<tr><td><b>${esc(o.order_number)}</b></td><td>${esc(o.client_name || '—')}</td><td>${fmtDMY(o.created_at)}</td><td>${pill(o.status)}</td><td>${o.items_count}</td><td>${money(o.total)}</td><td>${money(o.paid)}</td><td>${money(o.balance)}</td><td class="acts"><button class="btn primary" data-click="openOrder" data-a1="${o.id}">Abrir</button> <button class="btn" title="Generar factura PDF" data-click="generateInvoice" data-a1="${o.id}">📄 Factura</button></td></tr>`).join('') +
+    rows.map(o => `<tr><td><b>${esc(o.order_number)}</b></td><td>${esc(o.client_name || '—')}</td><td>${fmtDMY(o.created_at)}</td><td>${pill(o.status)}</td><td>${o.items_count}</td><td>${money(o.total)}</td><td>${money(o.paid)}</td><td>${money(o.balance)}</td><td class="acts"><button class="btn primary" data-click="openOrder" data-a1="${o.id}">Abrir</button> <button class="btn" title="Generar factura PDF" data-click="generateInvoice" data-a1="${o.id}">${ic('file-text')} Factura</button></td></tr>`).join('') +
     '</tbody></table></div>' : '<p class="note">No hay pedidos con ese filtro.</p>');
 }
 function optGroups() {
@@ -1374,7 +1376,7 @@ function orderModalHtml(o) {
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
   <b style="font-size:18px">${esc(o.order_number)}</b> ${pill(o.status)}
   <span class="note">${esc(o.client_name || 'Sin cliente')} ${esc(o.client_whatsapp || '')}</span>
-  ${wa ? `<a class="btn wa" target="_blank" rel="noopener" href="${wa}">📲 WhatsApp</a>` : ''}
+  ${wa ? `<a class="btn wa" target="_blank" rel="noopener" href="${wa}">${ic('message-circle')} WhatsApp</a>` : ''}
 </div>
 <div class="fgrid" style="margin:12px 0">
   <div class="field"><label>Estado</label><select data-change="orderStatusChanged" data-change-a1="@value">
@@ -1383,11 +1385,11 @@ function orderModalHtml(o) {
   <div class="field" style="grid-column:1/-1"><label>Notas</label><input id="oNotes" value="${esc(o.notes || '')}"></div>
 </div>
 <div class="actions" style="margin-bottom:10px"><button class="btn" data-click="saveOrderNotes">Guardar notas</button>
-  <button class="btn primary" data-click="generateInvoice" data-a1="${o.id}">📄 Generar factura PDF</button></div>
+  <button class="btn primary" data-click="generateInvoice" data-a1="${o.id}">${ic('file-text')} Generar factura PDF</button></div>
 <h3>Productos</h3>
 <div class="vlines" style="overflow-x:auto"><div class="ogrid vgh"><span>Producto</span><span>Fecha</span><span>Cant.</span><span>Precio</span><span>Total</span><span></span></div><div id="omItems"></div></div>
 <h3>Agregar productos</h3>
-<div class="fgrid" style="margin-bottom:8px"><div class="field" style="grid-column:1/-1"><label>Código de barras (lector o cámara: cada lectura suma 1 unidad)</label><div style="display:flex;gap:6px"><input id="omScan" placeholder="Escanea o escribe el código y Enter" style="flex:1;min-width:0" data-keydown="omScanKey" data-keydown-a1="@event"><button type="button" class="btn" data-click="omScanCam">📷 Cámara</button></div></div></div>
+<div class="fgrid" style="margin-bottom:8px"><div class="field" style="grid-column:1/-1"><label>Código de barras (lector o cámara: cada lectura suma 1 unidad)</label><div style="display:flex;gap:6px"><input id="omScan" placeholder="Escanea o escribe el código y Enter" style="flex:1;min-width:0" data-keydown="omScanKey" data-keydown-a1="@event"><button type="button" class="btn" data-click="omScanCam">${ic('camera')} Cámara</button></div></div></div>
 <div class="vlines" style="overflow-x:auto"><div class="ogrid vgh"><span>Producto</span><span>Fecha</span><span>Cant.</span><span>Precio</span><span>Total</span><span></span></div><div id="omRows"></div></div>
 <div class="actions"><button class="btn" data-click="omAddRow" data-a1="@true">+ Producto</button></div>
 <div style="display:flex;gap:18px;justify-content:flex-end;font-weight:800;margin:8px 0" id="omTotals">
@@ -1578,7 +1580,7 @@ async function saveShipment(action) {
   try {
     await api('/api/admin/logistics/' + id, { method: 'PUT', body: { ...d, action } });
     closeModal('shipModal');
-    toast(action === 'send' ? '🚚 Envío registrado: el pedido pasó a Enviado' : '✔ Envío guardado como borrador');
+    toast(action === 'send' ? '✔ Envío registrado: el pedido pasó a Enviado' : '✔ Envío guardado como borrador');
     LOGIS = await api('/api/admin/logistics');
     if (currentTab === 'logis') loadLogistics();
     if (currentTab === 'dash') loadDash();
@@ -1622,7 +1624,7 @@ function wholesaleHint() {
   inp.min = on ? '0' : '1';
   if (on) inp.removeAttribute('max'); else inp.max = String(RETAIL_MAX_QTY);
   hint.innerHTML = on
-    ? '⚠️ <b>Venta al por mayor activa.</b> Escribe el máximo que una clienta puede apartar de un mismo producto sin pagar (0 = sin límite). Un máximo alto permite que una sola cuenta bloquee tu inventario hasta que su bolsita venza.'
+    ? ic('triangle-alert') + ' <b>Venta al por mayor activa.</b> Escribe el máximo que una clienta puede apartar de un mismo producto sin pagar (0 = sin límite). Un máximo alto permite que una sola cuenta bloquee tu inventario hasta que su bolsita venza.'
     : 'De 1 a ' + RETAIL_MAX_QTY + ' unidades. Activa «Vender al por mayor» para permitir más.';
 }
 function fillWholesale() {
@@ -1634,8 +1636,8 @@ function fillWholesale() {
 async function toggleWholesale() {
   const cb = $('gWholesale'), on = !!cb.checked;
   const msg = on
-    ? '⚠️ Vender al por mayor\n\nTus clientes podrán agregar más de ' + RETAIL_MAX_QTY + ' unidades de un mismo producto sin pagar. Una sola cuenta podría apartar gran parte de tu inventario hasta que su bolsita venza.\n\nDespués define el máximo por producto y cliente. ¿Activar la venta al por mayor?'
-    : '⚠️ Desactivar la venta al por mayor\n\nTus clientes volverán a poder apartar máximo ' + RETAIL_MAX_QTY + ' unidades de un mismo producto sin pagar. Las bolsitas que ya tienen más unidades no cambian.\n\n¿Desactivar?';
+    ? '⚠ Vender al por mayor\n\nTus clientes podrán agregar más de ' + RETAIL_MAX_QTY + ' unidades de un mismo producto sin pagar. Una sola cuenta podría apartar gran parte de tu inventario hasta que su bolsita venza.\n\nDespués define el máximo por producto y cliente. ¿Activar la venta al por mayor?'
+    : '⚠ Desactivar la venta al por mayor\n\nTus clientes volverán a poder apartar máximo ' + RETAIL_MAX_QTY + ' unidades de un mismo producto sin pagar. Las bolsitas que ya tienen más unidades no cambian.\n\n¿Desactivar?';
   if (!confirm(msg)) { cb.checked = !on; return; }
   try {
     await api('/api/admin/settings', { method: 'PUT', body: { wholesale_enabled: on } });
@@ -1649,7 +1651,7 @@ async function saveMaxQty() {
   const on = !!$('gWholesale').checked, raw = $('gMaxQty').value.trim(), n = Number(raw);
   if (raw === '' || !Number.isInteger(n) || n < 0) return toast('⚠ Escribe un número entero de unidades.');
   if (!on && (n < 1 || n > RETAIL_MAX_QTY)) return toast('⚠ Sin «Vender al por mayor» el máximo es de 1 a ' + RETAIL_MAX_QTY + ' unidades. Actívalo para permitir más.');
-  if (on && n === 0 && !confirm('⚠️ Sin límite\n\nUna sola clienta podrá apartar TODO el stock de un producto sin pagar hasta que su bolsita venza. ¿Quitar el límite?')) return;
+  if (on && n === 0 && !confirm('⚠ Sin límite\n\nUna sola clienta podrá apartar TODO el stock de un producto sin pagar hasta que su bolsita venza. ¿Quitar el límite?')) return;
   try {
     await api('/api/admin/settings', { method: 'PUT', body: { max_qty_per_client: n } });
     CFG.max_qty_per_client = n;
@@ -1762,7 +1764,7 @@ function onImportFile(ev) {
         .map(([k, v]) => `${k}: <b>${v}</b>`)
         .join(' · ');
         
-      $('importResult').innerHTML = `✅ Importación completada en <b>${seconds}s</b><br>${summary}.<br><span class="note">Revisa Inventario, Clientes, Pedidos y Logística.</span>`;
+      $('importResult').innerHTML = `${ic('check')} Importación completada en <b>${seconds}s</b><br>${summary}.<br><span class="note">Revisa Inventario, Clientes, Pedidos y Logística.</span>`;
       
       toast('✔ JSON importado exitosamente');
       
@@ -1951,7 +1953,7 @@ async function executeWipe() {
   'use strict';
   var MQ = window.matchMedia('(max-width: 1024px)');
   function isMobile() { return MQ.matches; }
-  var ICONS = { dash: '📊', abonos: '💰', inv: '📦', kits: '🎁', cats: '🏷️', clients: '👥', orders: '🧾', logis: '🚚', import: '📥', config: '⚙️', legal: '📜' };
+  var ICONS = { dash: 'layout-dashboard', ventas: 'plus', 'ventas-prod': 'package', abonos: 'wallet', inv: 'package', kits: 'gift', cats: 'tag', clients: 'users', orders: 'receipt', logis: 'truck', fin: 'wallet', import: 'upload', config: 'settings', legal: 'scroll-text' };
   function injectCss() {
     if (document.getElementById('pkMobileNavCss')) return;
     var s = document.createElement('style');
@@ -1983,7 +1985,7 @@ async function executeWipe() {
     var wrap = document.createElement('div');
     wrap.id = 'pkMobileNav';
     var opts = TABS.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + '</option>'; }).join('');
-    wrap.innerHTML = '<div class="pk-mnav-shell"><span class="pk-mnav-ico" id="pkMnavIco">📊</span>' +
+    wrap.innerHTML = '<div class="pk-mnav-shell"><span class="pk-mnav-ico" id="pkMnavIco">' + ic('layout-dashboard') + '</span>' +
       '<select id="pkMobileNavSel" aria-label="Menú del panel">' + opts + '</select>' +
       '<span class="pk-mnav-chev">▾</span></div>';
     hdr.appendChild(wrap);
@@ -2003,7 +2005,7 @@ async function executeWipe() {
       extra.textContent = ({ config: 'Configuración', legal: 'Legal' })[currentTab] || String(currentTab);
     }
     if (sel.value !== currentTab) sel.value = currentTab;
-    var ico = document.getElementById('pkMnavIco'); if (ico) ico.textContent = ICONS[currentTab] || '🧭';
+    var ico = document.getElementById('pkMnavIco'); if (ico) ico.innerHTML = ic(ICONS[currentTab] || 'compass');
   }
   function apply() {
     document.body.classList.toggle('pk-mobile', isMobile());
@@ -2069,7 +2071,7 @@ async function executeWipe() {
     var g = gen;
     barStart();
     var slowT = setTimeout(function () {
-      if (!slowWarned) { slowWarned = true; toast('⏳ El servidor está despertando (plan gratuito). La primera carga puede tardar hasta ~1 minuto.'); }
+      if (!slowWarned) { slowWarned = true; toast('El servidor está despertando (plan gratuito). La primera carga puede tardar hasta ~1 minuto.'); }
     }, 8000);
     var p = _api(path, opts).then(function (data) {
       if (cacheable && g === gen) cache.set(k, { t: Date.now(), data: data });
@@ -2106,7 +2108,7 @@ async function executeWipe() {
   }
   var _generateInvoice = generateInvoice;
   generateInvoice = function (id) {
-    toast('📄 Preparando factura…');
+    toast('Preparando factura…');
     return ensurePDF().then(function () { return _generateInvoice(id); }).catch(function (e) { toast('⚠ ' + e.message); });
   };
   function ping() { try { fetch('/health', { cache: 'no-store' }).catch(function () {}); } catch (e) {} }
@@ -2167,7 +2169,7 @@ async function executeWipe() {
     if (!document.getElementById('pkDiagPanel')) {
       var p = document.createElement('div'); p.id = 'pkDiagPanel';
       p.innerHTML =
-        '<div class="pk-diag-head"><h3>🩺 Diagnóstico de datos</h3><p>Estado de cada ruta consultada por el panel.</p>' +
+        '<div class="pk-diag-head"><h3>' + ic('activity') + ' Diagnóstico de datos</h3><p>Estado de cada ruta consultada por el panel.</p>' +
         '<div class="pk-diag-actions"><button id="pkDiagRetryAll">↻ Reintentar todo</button><button id="pkDiagCopy">⧉ Copiar diagnóstico</button><button id="pkDiagClose">✕ Cerrar</button></div></div>' +
         '<div id="pkDiagList"></div>';
       document.body.appendChild(p);
@@ -2195,7 +2197,7 @@ async function executeWipe() {
     var n = fails().length;
     fab.style.display = 'flex';
     fab.classList.toggle('pk-bad', n > 0);
-    document.getElementById('pkDiagFabText').textContent = n ? ('⚠ ' + n + ' ruta(s) con fallo') : '🩺 Datos OK';
+    document.getElementById('pkDiagFabText').innerHTML = n ? ('⚠ ' + n + ' ruta(s) con fallo') : ic('activity') + ' Datos OK';
     var panel = document.getElementById('pkDiagPanel');
     if (panel && panel.classList.contains('open')) renderPanel();
   }
@@ -2459,7 +2461,7 @@ async function executeWipe() {
     renderTabs();
   }
   var bubble = document.createElement('div'); bubble.id = 'pkAbonoBubble';
-  bubble.innerHTML = '<div style="flex:1"><b>💰 Nuevo abono reportado</b><div id="pkAbonoTxt" style="margin-top:4px"></div>' +
+  bubble.innerHTML = '<div style="flex:1"><b>' + ic('wallet') + ' Nuevo abono reportado</b><div id="pkAbonoTxt" style="margin-top:4px"></div>' +
     '<div class="pk-b-actions"><button class="pk-see" id="pkAbonoSee">Ver abonos</button><button class="pk-x" id="pkAbonoX">✕</button></div></div>';
   document.body.appendChild(bubble);
   $('pkAbonoSee').onclick = function () { bubble.style.display = 'none'; showTab('abonos'); };
@@ -3030,7 +3032,7 @@ function dzDraft(m) { return TLSTheme.full(m, DZ.t[m]); }
 function dzLoad() {
   if (!$('dzFields') || typeof TLSTheme === 'undefined') return;
   var saved = TLSTheme.sanitize(CFG && CFG.theme) || {};
-  DZ.t = { light: TLSTheme.full('light', saved.light), dark: TLSTheme.full('dark', saved.dark), style: saved.style === 'flat' ? 'flat' : 'glass' };
+  DZ.t = { light: TLSTheme.full('light', saved.light), dark: TLSTheme.full('dark', saved.dark), style: (saved.style || (CFG && CFG.ui_style)) === 'flat' ? 'flat' : 'glass' };
   $('dzStyle').value = DZ.t.style;
   dzMode(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
 }
@@ -3058,8 +3060,8 @@ function dzSet(k, v, fromText) {
 function dzStyleSet(v) { DZ.t.style = v === 'flat' ? 'flat' : 'glass'; dzRender(); }
 function dzRender() {
   var m = DZ.mode, c = dzDraft(m), v = TLSTheme.derive(m, c), al = TLSTheme.check(m, c);
-  $('dzAlerts').innerHTML = al.length ? al.map(function (a) { return '<div class="dz-alert ' + a.level + '">' + (a.level === 'error' ? '⛔ ' : '⚠️ ') + esc(a.msg) + '</div>'; }).join('')
-    : '<div class="dz-alert okmsg">✅ Contraste correcto: textos y botones cumplen la legibilidad recomendada (WCAG AA).</div>';
+  $('dzAlerts').innerHTML = al.length ? al.map(function (a) { return '<div class="dz-alert ' + a.level + '">' + (a.level === 'error' ? ic('octagon-x') + ' ' : ic('triangle-alert') + ' ') + esc(a.msg) + '</div>'; }).join('')
+    : '<div class="dz-alert okmsg">' + ic('check') + ' Contraste correcto: textos y botones cumplen la legibilidad recomendada (WCAG AA).</div>';
   var pv = $('dzPrev'); pv.className = 'dz-prev ' + (DZ.t.style === 'flat' ? 'flat' : 'glass');
   var map = { '--pv-bg': v['--bg'], '--pv-surface': v['--surface'], '--pv-border': v['--border'], '--pv-text': v['--text'], '--pv-muted': v['--text-muted'], '--pv-btn': v['--btn-bg'], '--pv-btn-border': v['--btn-border'] };
   Object.keys(map).forEach(function (k) { pv.style.setProperty(k, map[k]); });
@@ -3081,10 +3083,10 @@ async function dzReset() {
   if (!confirm('¿Restablecer los colores originales?')) return;
   try {
     await api('/api/admin/settings', { method: 'PUT', body: { theme: null } });
-    CFG.theme = null; TLSTheme.reset(); TLSTheme.cacheSet('admin', null); dzLoad(); toast('✔ Colores restablecidos');
+    CFG.theme = null; TLSTheme.reset(CFG.ui_style); TLSTheme.cacheSet('admin', null); dzLoad(); toast('✔ Colores restablecidos');
   } catch (e) { toast('⚠ ' + e.message); }
 }
-(function () { try { var t = TLSTheme.cacheGet('admin'); if (t) TLSTheme.apply(t); } catch (e) {} })();
+(function () { try { TLSTheme.applyCached('admin'); } catch (e) {} })();
 
 
 /* ---------- Medio de pago (billeteras por país) ---------- */

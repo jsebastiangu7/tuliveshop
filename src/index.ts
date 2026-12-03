@@ -81,6 +81,7 @@ app.get('/robots.txt', (req, res) => {
 
 app.get('/', (req, res) => {
   const file = req.query.t ? 'index.html' : 'landing.html';
+  res.setHeader('Cache-Control', 'no-cache'); // el navegador revalida siempre: tras publicar se ve la versión nueva
   res.sendFile(path.join(process.cwd(), 'public', file));
 });
 
@@ -89,7 +90,7 @@ app.use(express.static(path.join(process.cwd(), 'public'), {
   dotfiles: 'deny', // Bloquea el acceso a archivos que empiezan con punto (.env, .git)
   extensions: ['html', 'js', 'css', 'png', 'jpg', 'jpeg', 'svg', 'ico', 'webp'], // Solo sirve estos tipos
   setHeaders: (res, path) => {
-    if (path.endsWith('.js') || path.endsWith('.css')) {
+    if (path.endsWith('.js') || path.endsWith('.css') || path.endsWith('.html')) {
       res.setHeader('Cache-Control', 'no-cache'); // Revalida siempre (ETag): evita que el celular use un JS/CSS viejo tras actualizar
     }
   }

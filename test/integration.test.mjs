@@ -530,3 +530,10 @@ test('robots.txt: tuliveshop.com se indexa y app.tuliveshop.com no', async () =>
   const app = await get('app.tuliveshop.com');
   assert.match(app.body, /Disallow: \/\n/);
 });
+
+test('las páginas se revalidan siempre: tras publicar no se queda la versión vieja en el navegador', async () => {
+  for (const p of ['/', '/?t=demo', '/admin.html', '/legal', '/landing.js']) {
+    const r = await fetch(B + p);
+    assert.equal(r.headers.get('cache-control'), 'no-cache', p);
+  }
+});

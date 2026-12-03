@@ -511,3 +511,22 @@ test('oferta de lanzamiento: máximo 100 tiendas por región y el super administ
   await pool.query(`DELETE FROM settings WHERE portfolio_id IN (SELECT id FROM portfolios WHERE slug LIKE 'cupo-%')`);
   await pool.query(`DELETE FROM portfolios WHERE slug LIKE 'cupo-%'`);
 });
+
+test('robots.txt: tuliveshop.com se indexa y app.tuliveshop.com no', async () => {
+  const { request } = await import('node:http');
+  const get = (host) => new Promise((ok, ko) => {
+    request({ host: 'localhost', port: PORT, path: '/robots.txt', headers: { Host: host } }, (r) => {
+      let b = ''; r.on('data', d => b += d); r.on('end', () => ok({ status: r.statusCode, type: r.headers['content-type'], body: b }));
+    }).on('error', ko).end();
+  });
+  const pub = await get('tuliveshop.com');
+  assert.equal(pub.status, 200);
+  assert.match(pub.type, /text\/plain/);
+  assert.match(pub.body, /Allow: \//);
+  assert.doesNotMatch(pub.body, /Disallow: \/\n/);
+  assert.match(pub.body, /Sitemap: https:\/\/tuliveshop\.com\/sitemap\.xml/);
+  const www = await get('www.tuliveshop.com');
+  assert.doesNotMatch(www.body, /Disallow: \/\n/);
+  const app = await get('app.tuliveshop.com');
+  assert.match(app.body, /Disallow: \/\n/);
+});

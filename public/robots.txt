@@ -1,3 +1,0 @@
-# app.tuliveshop.com es la aplicación: no se indexa (el sitio público es tuliveshop.com)
-User-agent: *
-Disallow: /

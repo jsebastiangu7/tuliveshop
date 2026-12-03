@@ -1,0 +1,6 @@
+# tuliveshop.com: sitio público (la aplicación vive en app.tuliveshop.com y no se indexa)
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://tuliveshop.com/sitemap.xml

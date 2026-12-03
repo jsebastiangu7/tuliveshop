@@ -1,0 +1,44 @@
+# Tu Live Shop · tuliveshop.com en SiteGround (sitio público estático)
+# Si ya tienes un .htaccess en public_html, une estas reglas con las tuyas.
+
+Options -Indexes
+DirectoryIndex index.html
+AddDefaultCharset UTF-8
+AddType application/javascript .js
+AddType image/x-icon .ico
+
+RewriteEngine On
+
+# Una sola dirección para Google: https://tuliveshop.com (sin www)
+RewriteCond %{HTTPS} off [OR]
+RewriteCond %{HTTP_HOST} ^www\. [NC]
+RewriteRule ^ https://tuliveshop.com%{REQUEST_URI} [L,R=301]
+
+# URL limpias: /index.html → /  y  /legal.html → /legal (evita contenido duplicado)
+RewriteCond %{THE_REQUEST} \s/+index\.html[\s?] [NC]
+RewriteRule ^index\.html$ / [L,R=301]
+RewriteCond %{THE_REQUEST} \s/+legal\.html[\s?] [NC]
+RewriteRule ^legal\.html$ /legal [L,R=301]
+RewriteRule ^legal/?$ legal.html [L]
+
+# Cabeceras de seguridad (las mismas que usa la aplicación)
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Strict-Transport-Security "max-age=31536000"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+</IfModule>
+
+# Velocidad (también cuenta para Google): compresión y caché
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml application/xml text/plain
+</IfModule>
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/html "access plus 0 seconds"
+  ExpiresByType text/css "access plus 30 days"
+  ExpiresByType application/javascript "access plus 30 days"
+  ExpiresByType image/png "access plus 30 days"
+  ExpiresByType image/x-icon "access plus 30 days"
+</IfModule>

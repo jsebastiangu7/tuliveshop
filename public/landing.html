@@ -43,7 +43,7 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:url" content="https://tuliveshop.com/" />
   <meta name="twitter:title" content="Tu Live Shop | Software para Lives de TikTok y Tiendas en Vivo" />
-  <meta name="twitter:description" content="Tus clientes agregan productos mientras ven el live y tú controlas facturas, abonos e inventario. Plan único de lanzamiento $21.000 COP / mes." />
+  <meta name="twitter:description" content="Tus clientes agregan productos mientras ven el live y tú controlas facturas, abonos e inventario. Lanzamiento: 20 % de descuento por 6 meses para los primeros 100 clientes en Colombia." />
   <meta name="twitter:image" content="https://tuliveshop.com/img/og-image.png" />
   <meta name="twitter:image:alt" content="Tu Live Shop: vende en vivo, factura al instante y controla abonos e inventario" />
 
@@ -84,15 +84,25 @@
           "Creación de kits y combos",
           "Importación masiva de catálogo desde Excel"
         ],
-        "offers": {
-          "@type": "Offer",
-          "price": "21000",
-          "priceCurrency": "COP",
-          "priceValidUntil": "2027-12-31",
-          "availability": "https://schema.org/InStock",
-          "url": "https://tuliveshop.com/#precio",
-          "description": "Plan único de lanzamiento mensual: pedidos en vivo, clientes agregando productos durante el live, inventario, abonos, facturas, logística, kits, panel de ganancias, importación de Excel y tienda en línea 24/7."
-        }
+        "offers": [
+          {
+            "@type": "Offer",
+            "price": "39900",
+            "priceCurrency": "COP",
+            "eligibleRegion": { "@type": "Country", "name": "CO" },
+            "availability": "https://schema.org/InStock",
+            "url": "https://tuliveshop.com/#precio",
+            "description": "Plan mensual en Colombia: pedidos en vivo, clientes agregando productos durante el live, inventario, abonos, facturas, logística, kits, panel de ganancias, importación de Excel y tienda en línea 24/7. Lanzamiento: 20 % de descuento durante 6 meses para los primeros 100 clientes."
+          },
+          {
+            "@type": "Offer",
+            "price": "20",
+            "priceCurrency": "USD",
+            "availability": "https://schema.org/InStock",
+            "url": "https://tuliveshop.com/#precio",
+            "description": "Plan mensual fuera de Colombia. Lanzamiento: 15 % de descuento durante 6 meses para los primeros 100 clientes."
+          }
+        ]
       },
       {
         "@type": "FAQPage",
@@ -150,14 +160,59 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <!-- Tailwind CSS compilado (public/landing.css). Para regenerarlo: ver tools/tailwind/LEEME.txt -->
-  <link rel="stylesheet" href="/landing.css?v=1" />
+  <script src="/region.js?v=1"></script>
+  <link rel="stylesheet" href="/landing.css?v=2" />
   <style>
+    /* Región de precios: mientras no se elija, solo se ve el selector */
+    #regionGate { display: none; }
+    html[data-region="pending"] #regionGate { display: flex; }
+    html[data-region="pending"] body { overflow: hidden; }
+    html[data-region="pending"] body > :not(#regionGate) { visibility: hidden; }
+    html[data-region="intl"] .rg-co { display: none !important; }
+    html:not([data-region="intl"]) .rg-intl { display: none !important; }
+    .rg-sug { display: none; }
+    html[data-region-suggest="co"] #rgOptCo .rg-sug, html[data-region-suggest="intl"] #rgOptIntl .rg-sug { display: inline-flex; }
+    html[data-region-suggest="co"] #rgOptCo, html[data-region-suggest="intl"] #rgOptIntl { border-color: #1D4ED8; box-shadow: 0 0 0 4px rgba(29,78,216,.12); }
+    html.dark[data-region-suggest="co"] #rgOptCo, html.dark[data-region-suggest="intl"] #rgOptIntl { border-color: #38BDF8; }
     /* Celular angosto o con letra grande: el botón de ingresar queda solo con el ícono (el texto sigue en aria-label) */
     @media (max-width: 360px) { #hdrLogin span { display: none; } #hdrLogin { padding-left: .7rem; padding-right: .7rem; } }
   </style>
 </head>
 
 <body class="bg-[#F8FAFC] text-[#0F172A] dark:bg-[#0B1120] dark:text-slate-100 font-sans antialiased selection:bg-[#2563EB] selection:text-white transition-colors duration-300">
+
+  <!-- =====================================================================
+       SELECTOR DE REGIÓN: se muestra antes del contenido si aún no se eligió
+       ===================================================================== -->
+  <div id="regionGate" role="dialog" aria-modal="true" aria-labelledby="regionGateTitle" class="fixed inset-0 z-[70] items-center justify-center p-4 bg-[#F8FAFC] dark:bg-[#0B1120] overflow-y-auto">
+    <div class="w-full max-w-md my-auto rounded-3xl p-6 sm:p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl shadow-slate-900/10 dark:shadow-black/50">
+      <img src="/img/logo.png" width="720" height="322" alt="Tu Live Shop" class="h-12 w-auto mx-auto rounded-lg dark:bg-white dark:px-2" />
+      <h2 id="regionGateTitle" class="mt-6 font-display font-extrabold text-2xl text-center text-[#0F172A] dark:text-white">¿Dónde está tu tienda?</h2>
+      <p class="mt-2 text-sm text-center text-slate-600 dark:text-slate-300">Así te mostramos el precio y la oferta de lanzamiento que te corresponden.</p>
+
+      <div class="mt-6 space-y-3">
+        <button type="button" id="rgOptCo" data-click="chooseRegion" data-a1="co" class="w-full flex items-center gap-4 p-4 rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-left hover:border-[#1D4ED8] dark:hover:border-[#38BDF8] focus:outline-none focus-visible:border-[#1D4ED8] transition-colors">
+          <svg class="w-10 h-7 shrink-0 rounded-md ring-1 ring-slate-900/10" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="10" fill="#FCD116"/><rect y="10" width="30" height="5" fill="#003893"/><rect y="15" width="30" height="5" fill="#CE1126"/></svg>
+          <span class="min-w-0 flex-1">
+            <span class="flex flex-wrap items-center gap-2 font-display font-bold text-base text-[#0F172A] dark:text-white">Colombia <span class="rg-sug items-center px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-[#1D4ED8] dark:text-[#38BDF8] text-[11px] font-extrabold">Sugerido</span></span>
+            <span class="block text-sm text-slate-500 dark:text-slate-400">Precios en pesos (COP)</span>
+          </span>
+        </button>
+
+        <button type="button" id="rgOptIntl" data-click="chooseRegion" data-a1="intl" class="w-full flex items-center gap-4 p-4 rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-left hover:border-[#1D4ED8] dark:hover:border-[#38BDF8] focus:outline-none focus-visible:border-[#1D4ED8] transition-colors">
+          <span class="w-10 h-7 shrink-0 rounded-md bg-blue-50 dark:bg-blue-950 text-[#1D4ED8] dark:text-[#38BDF8] flex items-center justify-center" aria-hidden="true">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="flex flex-wrap items-center gap-2 font-display font-bold text-base text-[#0F172A] dark:text-white">Otro país <span class="rg-sug items-center px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-[#1D4ED8] dark:text-[#38BDF8] text-[11px] font-extrabold">Sugerido</span></span>
+            <span class="block text-sm text-slate-500 dark:text-slate-400">Precios en dólares (USD)</span>
+          </span>
+        </button>
+      </div>
+
+      <p class="mt-5 text-xs text-center text-slate-500 dark:text-slate-400">Puedes cambiarlo después en la sección de precios.</p>
+    </div>
+  </div>
 
   <!-- =====================================================================
        BARRA DE NAVEGACIÓN FIJA (STICKY HEADER) CON BOTÓN LOGIN OBLIGATORIO
@@ -250,7 +305,7 @@
         <a href="#compra-en-vivo" data-click="closeMobileMenu" class="block px-3.5 py-2.5 rounded-xl text-base font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-900">Compra en vivo</a>
         <a href="#como-funciona" data-click="closeMobileMenu" class="block px-3.5 py-2.5 rounded-xl text-base font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-900">Cómo funciona</a>
         <a href="#funcionalidades" data-click="closeMobileMenu" class="block px-3.5 py-2.5 rounded-xl text-base font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-900">Funcionalidades</a>
-        <a href="#precio" data-click="closeMobileMenu" class="block px-3.5 py-2.5 rounded-xl text-base font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-900">Precio ($21.000 COP)</a>
+        <a href="#precio" data-click="closeMobileMenu" class="block px-3.5 py-2.5 rounded-xl text-base font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-900">Precio</a>
         <a href="#faq" data-click="closeMobileMenu" class="block px-3.5 py-2.5 rounded-xl text-base font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-900">Preguntas frecuentes</a>
 
         <div class="pt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -339,8 +394,10 @@
             <!-- Métricas clave en Montserrat -->
             <div class="grid grid-cols-3 gap-3 pt-4 max-w-lg mx-auto lg:mx-0">
               <div class="p-3.5 rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 shadow-sm">
-                <p class="font-display font-extrabold text-base sm:text-xl text-[#1D4ED8] dark:text-[#38BDF8]">$21.000</p>
-                <p class="text-xs font-medium text-slate-600 dark:text-slate-400">COP al mes</p>
+                <p class="rg-co font-display font-extrabold text-base sm:text-xl text-[#1D4ED8] dark:text-[#38BDF8]">$31.920</p>
+                <p class="rg-co text-xs font-medium text-slate-600 dark:text-slate-400">COP/mes de lanzamiento</p>
+                <p class="rg-intl font-display font-extrabold text-base sm:text-xl text-[#1D4ED8] dark:text-[#38BDF8]">USD 17</p>
+                <p class="rg-intl text-xs font-medium text-slate-600 dark:text-slate-400">al mes de lanzamiento</p>
               </div>
               <div class="p-3.5 rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 shadow-sm">
                 <p class="font-display font-extrabold text-base sm:text-xl text-[#0F172A] dark:text-white">100%</p>
@@ -837,40 +894,59 @@
     </section>
 
     <!-- ===================================================================
-         7. PRECIO ÚNICO ($21.000 COP / MES)
+         7. PRECIO POR REGIÓN (Colombia en COP / otros países en USD)
          =================================================================== -->
     <section id="precio" class="py-16 sm:py-24 bg-white dark:bg-slate-900/50 border-y border-slate-200/80 dark:border-slate-800" aria-labelledby="heading-precio">
       <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="text-center space-y-3 mb-12">
+        <div class="text-center space-y-3 mb-10">
           <span class="font-display text-xs font-extrabold uppercase tracking-widest text-[#1D4ED8] dark:text-[#38BDF8]">Tarifa transparente</span>
           <h2 id="heading-precio" class="font-display font-extrabold text-3xl sm:text-4xl text-[#0F172A] dark:text-white">
-            Un solo plan. Un solo precio.
+            Un solo plan. Todo incluido.
           </h2>
           <p class="text-slate-600 dark:text-slate-300 text-base sm:text-lg">
             Todas las herramientas para que tus clientes compren durante el live y tú controles facturas, abonos e inventario en una sola suscripción mensual.
           </p>
+          <p class="text-sm text-slate-500 dark:text-slate-400">
+            Precios para <strong class="rg-co text-[#0F172A] dark:text-white">Colombia</strong><strong class="rg-intl text-[#0F172A] dark:text-white">otros países</strong> ·
+            <button type="button" data-click="openRegionGate" class="font-semibold text-[#1D4ED8] dark:text-[#38BDF8] underline underline-offset-2 hover:no-underline">Cambiar país</button>
+          </p>
         </div>
 
-        <div class="rounded-3xl p-8 sm:p-10 bg-[#F8FAFC] dark:bg-slate-900 border-2 border-[#1D4ED8] dark:border-[#38BDF8] shadow-glow-blue">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-8 border-b border-slate-200 dark:border-slate-800">
-            <div>
+        <div class="rounded-3xl p-6 sm:p-10 bg-[#F8FAFC] dark:bg-slate-900 border-2 border-[#1D4ED8] dark:border-[#38BDF8] shadow-glow-blue">
+          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-6 pb-8 border-b border-slate-200 dark:border-slate-800">
+            <div class="min-w-0">
               <span class="inline-block px-3 py-1 rounded-full font-display text-xs font-extrabold uppercase tracking-wider bg-[#1D4ED8] text-white mb-3">
-                LANZAMIENTO
+                Oferta de lanzamiento
               </span>
               <h3 class="font-display font-extrabold text-2xl sm:text-3xl text-[#0F172A] dark:text-white">
                 Plan Completo Tu Live Shop
               </h3>
-              <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                Disponible en Colombia y países hispanohablantes
+              <p class="rg-co text-sm text-slate-600 dark:text-slate-300 mt-2">
+                <strong class="text-[#0F172A] dark:text-white">20 % de descuento durante 6 meses</strong> para los primeros 100 clientes. Exclusivo para tiendas en Colombia.
+              </p>
+              <p class="rg-intl text-sm text-slate-600 dark:text-slate-300 mt-2">
+                <strong class="text-[#0F172A] dark:text-white">15 % de descuento durante 6 meses</strong> para los primeros 100 clientes fuera de Colombia.
               </p>
             </div>
 
-            <div class="sm:text-right">
-              <div class="flex items-baseline sm:justify-end gap-1.5">
-                <span class="font-display font-extrabold text-4xl sm:text-5xl text-[#0F172A] dark:text-white">$21.000</span>
-                <span class="font-display text-sm font-bold text-slate-500 dark:text-slate-400">COP / mes</span>
+            <div class="sm:text-right shrink-0">
+              <div class="rg-co">
+                <p class="text-sm font-semibold text-slate-500 dark:text-slate-400"><s>$39.900</s> <span class="ml-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-display text-xs font-extrabold">-20 %</span></p>
+                <div class="flex items-baseline sm:justify-end gap-1.5 mt-1">
+                  <span class="font-display font-extrabold text-4xl sm:text-5xl text-[#0F172A] dark:text-white">$31.920</span>
+                  <span class="font-display text-sm font-bold text-slate-500 dark:text-slate-400">COP / mes</span>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Los primeros 6 meses. Luego $39.900 COP / mes.</p>
               </div>
-              <p class="text-xs font-semibold text-[#10B981] mt-1">Sin cláusulas de permanencia</p>
+              <div class="rg-intl">
+                <p class="text-sm font-semibold text-slate-500 dark:text-slate-400"><s>USD 20</s> <span class="ml-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-display text-xs font-extrabold">-15 %</span></p>
+                <div class="flex items-baseline sm:justify-end gap-1.5 mt-1">
+                  <span class="font-display font-extrabold text-4xl sm:text-5xl text-[#0F172A] dark:text-white">USD 17</span>
+                  <span class="font-display text-sm font-bold text-slate-500 dark:text-slate-400">/ mes</span>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Los primeros 6 meses. Luego USD 20 / mes.</p>
+              </div>
+              <p class="text-xs font-semibold text-[#10B981] mt-2">Sin cláusulas de permanencia</p>
             </div>
           </div>
 
@@ -901,9 +977,9 @@
             </li>
           </ul>
 
-          <div>
+          <div class="rg-co">
             <a
-              href="https://wa.me/573052889858?text=Hola%20Tu%20Live%20Shop%2C%20quiero%20suscribirme%20al%20plan%20de%20lanzamiento%20de%20%2421.000%20COP%2Fmes"
+              href="https://wa.me/573052889858?text=Hola%20Tu%20Live%20Shop%2C%20quiero%20el%20plan%20de%20lanzamiento%20en%20Colombia%20(20%25%20de%20descuento%20por%206%20meses)"
               target="_blank"
               rel="noopener noreferrer"
               class="w-full flex items-center justify-center gap-2.5 px-8 py-4 rounded-2xl font-display text-base sm:text-lg font-bold bg-[#10B981] hover:bg-emerald-600 text-white shadow-glow-emerald transition-all"
@@ -911,9 +987,25 @@
               <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824z"/>
               </svg>
-              <span>Suscribirme por WhatsApp</span>
+              <span>Tomar la oferta por WhatsApp</span>
             </a>
           </div>
+          <div class="rg-intl">
+            <a
+              href="https://wa.me/573052889858?text=Hola%20Tu%20Live%20Shop%2C%20estoy%20fuera%20de%20Colombia%20y%20quiero%20el%20plan%20de%20lanzamiento%20(USD%2017%20por%206%20meses)"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="w-full flex items-center justify-center gap-2.5 px-8 py-4 rounded-2xl font-display text-base sm:text-lg font-bold bg-[#10B981] hover:bg-emerald-600 text-white shadow-glow-emerald transition-all"
+            >
+              <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824z"/>
+              </svg>
+              <span>Tomar la oferta por WhatsApp</span>
+            </a>
+          </div>
+          <p class="text-xs text-center text-slate-500 dark:text-slate-400 mt-4">
+            El descuento se aplica a las primeras 100 tiendas que se suscriban en cada región y dura 6 mensualidades seguidas.
+          </p>
         </div>
       </div>
     </section>
@@ -960,6 +1052,8 @@
             </button>
             <div class="faq-content hidden px-5 pb-5 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               Haces clic en el botón de WhatsApp, coordinamos el pago y activamos tu acceso de inmediato.
+              <span class="rg-co">En Colombia pagas en pesos por Nequi, Daviplata o transferencia bancaria.</span>
+              <span class="rg-intl">Fuera de Colombia pagas en dólares (USD) con un medio de pago internacional.</span>
             </div>
           </div>
 
@@ -1035,7 +1129,7 @@
             <li><a href="#compra-en-vivo" class="hover:text-[#1D4ED8] dark:hover:text-[#38BDF8] transition-colors">Compra en vivo por el cliente</a></li>
             <li><a href="#como-funciona" class="hover:text-[#1D4ED8] dark:hover:text-[#38BDF8] transition-colors">Cómo funciona</a></li>
             <li><a href="#funcionalidades" class="hover:text-[#1D4ED8] dark:hover:text-[#38BDF8] transition-colors">Funcionalidades</a></li>
-            <li><a href="#precio" class="hover:text-[#1D4ED8] dark:hover:text-[#38BDF8] transition-colors">Plan $21.000 COP / mes</a></li>
+            <li><a href="#precio" class="hover:text-[#1D4ED8] dark:hover:text-[#38BDF8] transition-colors">Precio y oferta de lanzamiento</a></li>
             <li><a href="#faq" class="hover:text-[#1D4ED8] dark:hover:text-[#38BDF8] transition-colors">Preguntas frecuentes</a></li>
           </ul>
         </div>
@@ -1353,6 +1447,6 @@
        JAVASCRIPT: TEMA CLARO / OSCURO, SIMULADOR COMPRA EN VIVO Y MODAL LOGIN
        ===================================================================== -->
   <script src="/actions.js?v=2"></script>
-  <script src="/landing.js?v=1"></script>
+  <script src="/landing.js?v=2"></script>
 </body>
 </html>

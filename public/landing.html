@@ -121,7 +121,7 @@
             "name": "¿Cómo pago y cómo se activa?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Haces clic en el botón de WhatsApp, coordinamos el pago (Nequi, Daviplata, transferencia bancaria en Colombia o medios de pago internacionales en Latinoamérica) y activamos tu acceso de inmediato."
+              "text": "Haces clic en el botón de WhatsApp, coordinamos el pago (Nequi, Daviplata, transferencia bancaria en Colombia; PayPal en dólares desde otros países) y activamos tu acceso de inmediato."
             }
           },
           {
@@ -170,10 +170,6 @@
     html[data-region="pending"] body > :not(#regionGate) { visibility: hidden; }
     html[data-region="intl"] .rg-co { display: none !important; }
     html:not([data-region="intl"]) .rg-intl { display: none !important; }
-    .rg-sug { display: none; }
-    html[data-region-suggest="co"] #rgOptCo .rg-sug, html[data-region-suggest="intl"] #rgOptIntl .rg-sug { display: inline-flex; }
-    html[data-region-suggest="co"] #rgOptCo, html[data-region-suggest="intl"] #rgOptIntl { border-color: #1D4ED8; box-shadow: 0 0 0 4px rgba(29,78,216,.12); }
-    html.dark[data-region-suggest="co"] #rgOptCo, html.dark[data-region-suggest="intl"] #rgOptIntl { border-color: #38BDF8; }
     /* Celular angosto o con letra grande: el botón de ingresar queda solo con el ícono (el texto sigue en aria-label) */
     @media (max-width: 360px) { #hdrLogin span { display: none; } #hdrLogin { padding-left: .7rem; padding-right: .7rem; } }
   </style>
@@ -187,14 +183,14 @@
   <div id="regionGate" role="dialog" aria-modal="true" aria-labelledby="regionGateTitle" class="fixed inset-0 z-[70] items-center justify-center p-4 bg-[#F8FAFC] dark:bg-[#0B1120] overflow-y-auto">
     <div class="w-full max-w-md my-auto rounded-3xl p-6 sm:p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl shadow-slate-900/10 dark:shadow-black/50">
       <img src="/img/logo.png" width="720" height="322" alt="Tu Live Shop" class="h-12 w-auto mx-auto rounded-lg dark:bg-white dark:px-2" />
-      <h2 id="regionGateTitle" class="mt-6 font-display font-extrabold text-2xl text-center text-[#0F172A] dark:text-white">¿Dónde está tu tienda?</h2>
+      <p id="regionGateTitle" class="mt-6 font-display font-extrabold text-2xl text-center text-[#0F172A] dark:text-white">¿Dónde está tu tienda?</p>
       <p class="mt-2 text-sm text-center text-slate-600 dark:text-slate-300">Así te mostramos el precio y la oferta de lanzamiento que te corresponden.</p>
 
       <div class="mt-6 space-y-3">
         <button type="button" id="rgOptCo" data-click="chooseRegion" data-a1="co" class="w-full flex items-center gap-4 p-4 rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-left hover:border-[#1D4ED8] dark:hover:border-[#38BDF8] focus:outline-none focus-visible:border-[#1D4ED8] transition-colors">
           <svg class="w-10 h-7 shrink-0 rounded-md ring-1 ring-slate-900/10" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="10" fill="#FCD116"/><rect y="10" width="30" height="5" fill="#003893"/><rect y="15" width="30" height="5" fill="#CE1126"/></svg>
           <span class="min-w-0 flex-1">
-            <span class="flex flex-wrap items-center gap-2 font-display font-bold text-base text-[#0F172A] dark:text-white">Colombia <span class="rg-sug items-center px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-[#1D4ED8] dark:text-[#38BDF8] text-[11px] font-extrabold">Sugerido</span></span>
+            <span class="flex flex-wrap items-center gap-2 font-display font-bold text-base text-[#0F172A] dark:text-white">Colombia</span>
             <span class="block text-sm text-slate-500 dark:text-slate-400">Precios en pesos (COP)</span>
           </span>
         </button>
@@ -204,7 +200,7 @@
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
           </span>
           <span class="min-w-0 flex-1">
-            <span class="flex flex-wrap items-center gap-2 font-display font-bold text-base text-[#0F172A] dark:text-white">Otro país <span class="rg-sug items-center px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-[#1D4ED8] dark:text-[#38BDF8] text-[11px] font-extrabold">Sugerido</span></span>
+            <span class="flex flex-wrap items-center gap-2 font-display font-bold text-base text-[#0F172A] dark:text-white">Otro país</span>
             <span class="block text-sm text-slate-500 dark:text-slate-400">Precios en dólares (USD)</span>
           </span>
         </button>
@@ -394,7 +390,7 @@
             <!-- Métricas clave en Montserrat -->
             <div class="grid grid-cols-3 gap-3 pt-4 max-w-lg mx-auto lg:mx-0">
               <div class="p-3.5 rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 shadow-sm">
-                <p class="rg-co font-display font-extrabold text-base sm:text-xl text-[#1D4ED8] dark:text-[#38BDF8]">$31.920</p>
+                <p class="rg-co font-display font-extrabold text-base sm:text-xl text-[#1D4ED8] dark:text-[#38BDF8]">$31.900</p>
                 <p class="rg-co text-xs font-medium text-slate-600 dark:text-slate-400">COP/mes de lanzamiento</p>
                 <p class="rg-intl font-display font-extrabold text-base sm:text-xl text-[#1D4ED8] dark:text-[#38BDF8]">USD 17</p>
                 <p class="rg-intl text-xs font-medium text-slate-600 dark:text-slate-400">al mes de lanzamiento</p>
@@ -933,7 +929,7 @@
               <div class="rg-co">
                 <p class="text-sm font-semibold text-slate-500 dark:text-slate-400"><s>$39.900</s> <span class="ml-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-display text-xs font-extrabold">-20 %</span></p>
                 <div class="flex items-baseline sm:justify-end gap-1.5 mt-1">
-                  <span class="font-display font-extrabold text-4xl sm:text-5xl text-[#0F172A] dark:text-white">$31.920</span>
+                  <span class="font-display font-extrabold text-4xl sm:text-5xl text-[#0F172A] dark:text-white">$31.900</span>
                   <span class="font-display text-sm font-bold text-slate-500 dark:text-slate-400">COP / mes</span>
                 </div>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Los primeros 6 meses. Luego $39.900 COP / mes.</p>
@@ -1053,7 +1049,7 @@
             <div class="faq-content hidden px-5 pb-5 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               Haces clic en el botón de WhatsApp, coordinamos el pago y activamos tu acceso de inmediato.
               <span class="rg-co">En Colombia pagas en pesos por Nequi, Daviplata o transferencia bancaria.</span>
-              <span class="rg-intl">Fuera de Colombia pagas en dólares (USD) con un medio de pago internacional.</span>
+              <span class="rg-intl">Fuera de Colombia pagas en dólares (USD) por PayPal.</span>
             </div>
           </div>
 

@@ -131,6 +131,18 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
 .pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; display: inline-block; }
 .pill.ok { background: rgba(34,197,94,.15); color: #22c55e; } .pill.danger { background: rgba(239,68,68,.15); color: #ef4444; } .pill.warn { background: rgba(245,158,11,.15); color: #f59e0b; }
 .note { color: var(--text-muted); font-size: 13px; line-height: 1.45; margin: 4px 0 12px; }
+/* Cupos de la oferta de lanzamiento */
+.offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr)); gap: 14px; margin-top: 20px; }
+.offer-card { padding: 16px 18px; }
+.offer-card .lbl { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.offer-card .num { font-size: clamp(20px, 6vw, 28px); font-weight: 800; margin: 4px 0 2px; }
+.offer-card .num small { font-size: 14px; font-weight: 600; color: var(--text-muted); }
+.offer-card .sub { font-size: 13px; color: var(--text-muted); }
+.meter { height: 8px; border-radius: 999px; background: rgba(127,127,127,.18); overflow: hidden; margin-top: 10px; }
+.meter > span { display: block; height: 100%; background: var(--brand); border-radius: inherit; }
+.meter.full > span { background: #ef4444; } .meter.near > span { background: #f59e0b; }
+.plan-cell { white-space: nowrap; } .plan-cell .sub { display: block; font-size: 12px; color: var(--text-muted); }
+.check-line { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 4px 0 8px; } .check-line input { margin-top: 3px; }
 .sec { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--brand); margin: 18px 0 10px; padding-top: 14px; border-top: 1px solid var(--border); }
 .sec:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
 .modal-box.wide { width: min(620px, 100%); max-height: 92vh; overflow-y: auto; }
@@ -177,6 +189,7 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
       <div><h1>🏪 Tiendas</h1><p class="subtitle" style="margin-bottom:0">Crea tiendas y a su administrador. Los clientes podrán darse de alta en cada tienda creada.</p></div>
       <button class="btn btn-primary" data-click="openPortfolio">+ Nueva tienda</button>
     </div>
+    <div class="offer-grid" id="offerBox"></div>
     <div class="panel glass" style="margin-top:20px"><div id="pfTable"></div></div>
   </section>
 </main>
@@ -197,6 +210,13 @@ th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; font-
       <div class="form-group"><label>WhatsApp de la tienda *</label><input id="pfWa" inputmode="tel" placeholder="3001234567"></div>
     </div>
     <p class="note" id="pfLink"></p>
+    <div class="sec">Plan de suscripción</div>
+    <div class="form-row">
+      <div class="form-group"><label>Región de precio</label><select id="pfRegion" data-change="planPreview"><option value="co">Colombia (COP)</option><option value="intl">Otro país (USD)</option></select></div>
+      <div class="form-group"><label>Inicio del plan (primer pago)</label><input id="pfStart" type="date" data-change="planPreview"></div>
+    </div>
+    <label class="check-line"><input type="checkbox" id="pfOffer" data-change="planPreview"> <span>Oferta de lanzamiento: 6 meses con descuento (primeros 100 clientes de la región)</span></label>
+    <p class="note" id="pfPlanNote"></p>
 
     <div id="pfAdminBox">
       <div class="sec">Administrador de la tienda</div>

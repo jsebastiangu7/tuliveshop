@@ -479,3 +479,35 @@ test('estilo visual: las tiendas que ya existían conservan cristal líquido; la
   assert.equal((await call(null, 'GET', '/api/products/config/tienda-vieja')).body.ui_style, 'glass');
   assert.ok(['flat', 'glass'].includes((await call(ADMIN, 'GET', '/api/admin/settings')).body.ui_style));
 });
+
+test('oferta de lanzamiento: máximo 100 tiendas por región y el super administrador ve región, oferta e inicio', async () => {
+  // Llena 99 cupos de Colombia directamente en la base
+  await pool.query(`INSERT INTO portfolios (name, slug, plan_region, launch_offer)
+    SELECT 'Cupo ' || g, 'cupo-co-' || g, 'co', TRUE FROM generate_series(1, 99) g`);
+  const mk = (slug, extra) => call(SUPER, 'POST', '/api/super/portfolios', { name: slug, slug, bre_b_key: '@x', whatsapp_number: '3001112233', ...extra });
+  // El cupo 100 entra; el 101 no
+  let r = await mk('cupo-co-100', { plan_region: 'co', launch_offer: true, plan_started_at: '2026-12-01' });
+  assert.ok(r.status < 300, JSON.stringify(r.body));
+  r = await mk('cupo-co-101', { plan_region: 'co', launch_offer: true });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /100 cupos/);
+  // Sin oferta sí se crea, y otros países tienen sus propios 100 cupos
+  r = await mk('cupo-co-101', { plan_region: 'co', launch_offer: false });
+  assert.ok(r.status < 300, JSON.stringify(r.body));
+  r = await mk('cupo-intl-1', { plan_region: 'intl', launch_offer: true });
+  assert.ok(r.status < 300, JSON.stringify(r.body));
+  // Editar no puede meter una tienda más en la oferta de Colombia, pero sí guardar otros cambios de una que ya la tiene
+  const id101 = await one(`SELECT id FROM portfolios WHERE slug = 'cupo-co-101'`);
+  assert.equal((await call(SUPER, 'PUT', '/api/super/portfolios/' + id101, { launch_offer: true })).status, 400);
+  const id100 = await one(`SELECT id FROM portfolios WHERE slug = 'cupo-co-100'`);
+  assert.equal((await call(SUPER, 'PUT', '/api/super/portfolios/' + id100, { name: 'Cupo cien' })).status, 200);
+  // Datos inválidos
+  assert.equal((await mk('cupo-mal', { plan_region: 'mx' })).status, 400);
+  assert.equal((await mk('cupo-mal', { plan_started_at: 'mañana' })).status, 400);
+  // El listado trae los campos del plan
+  const list = (await call(SUPER, 'GET', '/api/super/portfolios')).body;
+  const p100 = list.find(p => p.slug === 'cupo-co-100');
+  assert.deepEqual([p100.plan_region, p100.launch_offer, p100.plan_started_at, p100.name], ['co', true, '2026-12-01', 'Cupo cien']);
+  await pool.query(`DELETE FROM settings WHERE portfolio_id IN (SELECT id FROM portfolios WHERE slug LIKE 'cupo-%')`);
+  await pool.query(`DELETE FROM portfolios WHERE slug LIKE 'cupo-%'`);
+});

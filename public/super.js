@@ -168,12 +168,53 @@ async function confirmDeletePortfolio() {
   } catch (e) { toast('⚠ ' + e.message); $('delBtn').disabled = false; }
 }
 
+/* ---------- Plan y oferta de lanzamiento ---------- */
+const OFFER_LIMIT = 100;
+const PLAN = {
+  co: { name: 'Colombia', full: 39900, offer: 31900, pct: 20, fmt: (v) => '$' + v.toLocaleString('es-CO') + ' COP' },
+  intl: { name: 'Otros países', full: 20, offer: 17, pct: 15, fmt: (v) => 'USD ' + v },
+};
+const fmtDate = (d) => d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
+function addMonths(d, n) { const x = new Date(d); x.setMonth(x.getMonth() + n); return x; }
+/** Precio vigente y estado de la oferta de una tienda */
+function planInfo(p) {
+  const r = PLAN[p.plan_region] || PLAN.co;
+  if (!p.launch_offer) return { price: r.fmt(r.full), status: 'Precio completo' };
+  if (!p.plan_started_at) return { price: r.fmt(r.offer), status: `Oferta -${r.pct} % · falta fecha de inicio`, warn: true };
+  const start = new Date(p.plan_started_at + 'T00:00:00'), end = addMonths(start, 6), now = new Date();
+  if (now < start) return { price: r.fmt(r.offer), status: 'Oferta · empieza el ' + fmtDate(start) };
+  if (now >= end) return { price: r.fmt(r.full), status: 'Oferta terminó el ' + fmtDate(end) + ': cobrar ' + r.fmt(r.full) };
+  let mes = 1; while (mes < 6 && addMonths(start, mes) <= now) mes++;
+  return { price: r.fmt(r.offer), status: `Oferta -${r.pct} % · mes ${mes} de 6 · hasta ${fmtDate(end)}` };
+}
+function renderOffer() {
+  $('offerBox').innerHTML = ['co', 'intl'].map(k => {
+    const used = PORTFOLIOS.filter(p => p.launch_offer && p.plan_region === k).length;
+    const free = Math.max(0, OFFER_LIMIT - used), pct = Math.min(100, used / OFFER_LIMIT * 100);
+    const cls = used >= OFFER_LIMIT ? 'full' : used >= OFFER_LIMIT * 0.9 ? 'near' : '';
+    return `<div class="panel glass offer-card"><div class="lbl">Oferta de lanzamiento · ${PLAN[k].name}</div>
+      <div class="num">${used} <small>de ${OFFER_LIMIT} cupos usados</small></div>
+      <div class="sub">${used >= OFFER_LIMIT ? 'Cupos agotados: retira la oferta de la página.' : free + ' cupos libres · ' + PLAN[k].fmt(PLAN[k].offer) + ' por 6 meses, luego ' + PLAN[k].fmt(PLAN[k].full)}</div>
+      <div class="meter ${cls}"><span style="width:${pct}%"></span></div></div>`;
+  }).join('');
+}
+function planPreview() {
+  const id = $('pfId').value, region = $('pfRegion').value, offer = $('pfOffer').checked;
+  const cur = id ? PORTFOLIOS.find(x => x.id === id) : null;
+  const used = PORTFOLIOS.filter(p => p.launch_offer && p.plan_region === region && p.id !== id).length;
+  const info = planInfo({ plan_region: region, launch_offer: offer, plan_started_at: $('pfStart').value });
+  let msg = 'Cobra ' + info.price + ' al mes. ' + info.status + '.';
+  if (offer && used >= OFFER_LIMIT && !(cur && cur.launch_offer && cur.plan_region === region)) msg = 'No quedan cupos de lanzamiento para ' + PLAN[region].name + '.';
+  $('pfPlanNote').textContent = msg;
+}
+
 async function loadPortfolios() {
   try {
     PORTFOLIOS = await api('/api/super/portfolios');
+    renderOffer();
     $('pfTable').innerHTML = PORTFOLIOS.length ?
-      '<div class="tablewrap"><table><thead><tr><th>Tienda</th><th>Enlace público</th><th>Bre-B</th><th>WhatsApp</th><th>Num.</th><th>Admins</th><th>Clientes</th><th>Productos</th><th>Pedidos</th><th></th></tr></thead><tbody>' +
-      PORTFOLIOS.map(p => `<tr><td><b>${esc(p.name)}</b>${p.hidden ? ' <span class="pill warn">Oculta</span>' : ''}</td><td><a href="/?t=${esc(p.slug)}" target="_blank" rel="noopener" style="color:var(--brand)">/?t=${esc(p.slug)}</a></td><td>${esc(p.bre_b_key || '—')}</td><td>${esc(p.whatsapp_number || '—')}</td><td>${esc(p.order_prefix || '')}</td><td>${p.admins}</td><td>${p.clients}</td><td>${p.products}</td><td>${p.orders}</td>
+      '<div class="tablewrap"><table><thead><tr><th>Tienda</th><th>Plan</th><th>Enlace público</th><th>Bre-B</th><th>WhatsApp</th><th>Num.</th><th>Admins</th><th>Clientes</th><th>Productos</th><th>Pedidos</th><th></th></tr></thead><tbody>' +
+      PORTFOLIOS.map(p => `<tr><td><b>${esc(p.name)}</b>${p.hidden ? ' <span class="pill warn">Oculta</span>' : ''}</td><td class="plan-cell">${(() => { const i = planInfo(p); return `<b>${esc(i.price)}</b>${i.warn ? ' <span class="pill warn">Revisar</span>' : ''}<span class="sub">${esc((PLAN[p.plan_region] || PLAN.co).name)} · ${esc(i.status)}</span>`; })()}</td><td><a href="/?t=${esc(p.slug)}" target="_blank" rel="noopener" style="color:var(--brand)">/?t=${esc(p.slug)}</a></td><td>${esc(p.bre_b_key || '—')}</td><td>${esc(p.whatsapp_number || '—')}</td><td>${esc(p.order_prefix || '')}</td><td>${p.admins}</td><td>${p.clients}</td><td>${p.products}</td><td>${p.orders}</td>
         <td><div class="acts"><button class="btn btn-ghost btn-sm" data-click="openAdmins" data-a1="${p.id}">Administradores</button><button class="btn btn-ghost btn-sm" data-click="openPortfolio" data-a1="${p.id}">Editar</button><button class="btn btn-ghost btn-sm" data-click="toggleHidden" data-a1="${p.id}">${p.hidden ? 'Mostrar tienda' : 'Ocultar tienda'}</button><button class="btn btn-danger btn-sm" data-click="openDeletePortfolio" data-a1="${p.id}">Eliminar</button></div></td></tr>`).join('') +
       '</tbody></table></div>' :
       '<p class="empty">Aún no hay tiendas. Crea la primera con «+ Nueva tienda».</p>';
@@ -203,6 +244,10 @@ function openPortfolio(id) {
   $('pfBreb').value = p ? (p.bre_b_key || '') : '';
   $('pfWa').value = p ? (p.whatsapp_number || '') : '';
   $('pfPrefix').value = p ? (p.order_prefix || '') : '';
+  $('pfRegion').value = p ? (p.plan_region || 'co') : 'co';
+  $('pfOffer').checked = p ? !!p.launch_offer : true;
+  $('pfStart').value = p ? (p.plan_started_at || '') : '';
+  planPreview();
   $('pfAdminBox').classList.toggle('hidden', !!p); // el administrador se crea junto con la tienda nueva
   ['paName', 'paEmail', 'paPass'].forEach(i => { $(i).value = ''; });
   $('paDoc').value = ''; DOCS.paDoc = null; $('paDocName').textContent = 'Ningún archivo seleccionado';
@@ -220,6 +265,7 @@ async function savePortfolio() {
     name: $('pfName').value.trim(), slug: $('pfSlug').value.trim(),
     bre_b_key: $('pfBreb').value.trim(), whatsapp_number: $('pfWa').value.trim(),
     order_prefix: $('pfPrefix').value.trim(),
+    plan_region: $('pfRegion').value, launch_offer: $('pfOffer').checked, plan_started_at: $('pfStart').value,
   };
   if (!body.name) return ($('pfErr').textContent = 'Escribe el nombre de la tienda');
   if (!id) {
@@ -310,4 +356,5 @@ registerActions({
   deleteDoc: (el) => deleteDoc(el.dataset.a1),
   resetAdminPass: (el) => resetAdminPass(el.dataset.a1),
   toggleAdmin: (el) => toggleAdmin(el.dataset.a1, el.dataset.a2),
+  planPreview: () => planPreview(),
 });

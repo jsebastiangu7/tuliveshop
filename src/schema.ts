@@ -50,6 +50,11 @@ export async function ensureSchema() {
   // Las tiendas que ya existían conservan el cristal líquido; las nuevas nacen con botones planos.
   await pool.query(`ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS ui_style TEXT NOT NULL DEFAULT 'glass'`);
   await pool.query(`ALTER TABLE portfolios ALTER COLUMN ui_style SET DEFAULT 'flat'`);
+  // Plan de la suscripción (lo maneja el superadministrador): región de precio, oferta de lanzamiento
+  // (primeros 100 clientes por región, 6 meses) y fecha de inicio del plan.
+  await pool.query(`ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS plan_region TEXT NOT NULL DEFAULT 'co'`);
+  await pool.query(`ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS launch_offer BOOLEAN NOT NULL DEFAULT FALSE`);
+  await pool.query(`ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS plan_started_at DATE`);
   // Reservas de productos agotados (cola de solicitudes de los clientes)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS reservations (

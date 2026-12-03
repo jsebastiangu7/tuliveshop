@@ -69,6 +69,16 @@ app.get('/health', async (_req, res) => {
   }
 });
 
+// robots.txt según el dominio: tuliveshop.com (landing) se indexa; app.tuliveshop.com (la aplicación) no.
+app.get('/robots.txt', (req, res) => {
+  const host = String(req.hostname || '').toLowerCase();
+  res.type('text/plain').setHeader('Cache-Control', 'public, max-age=3600');
+  if (host.startsWith('app.')) {
+    return res.send('# app.tuliveshop.com es la aplicación: no se indexa (el sitio público es tuliveshop.com)\nUser-agent: *\nDisallow: /\n');
+  }
+  res.send('# tuliveshop.com: sitio público\nUser-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: https://tuliveshop.com/sitemap.xml\n');
+});
+
 app.get('/', (req, res) => {
   const file = req.query.t ? 'index.html' : 'landing.html';
   res.sendFile(path.join(process.cwd(), 'public', file));

@@ -356,8 +356,50 @@
       }
     })();
 
+    // Región de precios (Colombia / otros países). region.js ya marcó <html data-region> en el <head>.
+    function chooseRegion(region) {
+      if (region !== 'co' && region !== 'intl') return;
+      const html = document.documentElement;
+      try { localStorage.setItem('tls-region', region); } catch (e) {}
+      html.setAttribute('data-region', region);
+      html.removeAttribute('data-region-suggest');
+      if (regionGateReturnFocus) regionGateReturnFocus.focus({ preventScroll: true });
+      regionGateReturnFocus = null;
+    }
+
+    let regionGateReturnFocus = null;
+    function openRegionGate(el) {
+      const html = document.documentElement;
+      regionGateReturnFocus = el || null;
+      html.setAttribute('data-region-suggest', html.getAttribute('data-region') === 'intl' ? 'intl' : 'co');
+      html.setAttribute('data-region', 'pending');
+      focusRegionGate();
+    }
+
+    function focusRegionGate() {
+      const html = document.documentElement;
+      if (html.getAttribute('data-region') !== 'pending') return;
+      const id = html.getAttribute('data-region-suggest') === 'intl' ? 'rgOptIntl' : 'rgOptCo';
+      const btn = document.getElementById(id);
+      if (btn) btn.focus({ preventScroll: true });
+    }
+
+    // Mantiene el foco del teclado dentro del selector mientras está abierto.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab' || document.documentElement.getAttribute('data-region') !== 'pending') return;
+      const a = document.getElementById('rgOptCo'), b = document.getElementById('rgOptIntl');
+      if (!a || !b) return;
+      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); b.focus(); }
+      else if (!e.shiftKey && document.activeElement === b) { e.preventDefault(); a.focus(); }
+      else if (document.activeElement !== a && document.activeElement !== b) { e.preventDefault(); a.focus(); }
+    });
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', focusRegionGate); else focusRegionGate();
+
     // Lista blanca de acciones que el HTML puede invocar (data-click / data-submit). Ver actions.js.
     registerActions({
+      chooseRegion: (el) => chooseRegion(el.dataset.a1),
+      openRegionGate: (el) => openRegionGate(el),
       toggleTheme: () => toggleTheme(),
       toggleMobileMenu: () => toggleMobileMenu(),
       closeMobileMenu: () => closeMobileMenu(),

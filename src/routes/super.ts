@@ -36,6 +36,39 @@ async function saveDoc(db: any, userId: string, portfolioId: string, d: { name: 
     [userId, portfolioId, d.name, d.type, d.buf.length, encryptDocument(d.buf), DATA_POLICY_VERSION]);   // cifrado en la base
 }
 
+/* ── Plan de suscripción y oferta de lanzamiento ── */
+export const OFFER_LIMIT = 100; // primeros 100 clientes por región
+
+/** Lee región, oferta y fecha de inicio del cuerpo. Devuelve solo los campos enviados. */
+function parsePlan(body: any) {
+  const out: { plan_region?: string; launch_offer?: boolean; plan_started_at?: string | null } = {};
+  if (body.plan_region !== undefined) {
+    if (!['co', 'intl'].includes(body.plan_region)) throw new Error('La región del plan debe ser Colombia u otro país');
+    out.plan_region = body.plan_region;
+  }
+  if (body.launch_offer !== undefined) {
+    if (typeof body.launch_offer !== 'boolean') throw new Error('Indica si la tienda tiene la oferta de lanzamiento');
+    out.launch_offer = body.launch_offer;
+  }
+  if (body.plan_started_at !== undefined) {
+    const d = String(body.plan_started_at || '').trim();
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('La fecha de inicio del plan no es válida');
+    out.plan_started_at = d || null;
+  }
+  return out;
+}
+
+/** Bloquea el conteo y falla si la región ya completó sus cupos de lanzamiento. */
+async function checkOfferQuota(db: any, region: string, excludeId: string | null) {
+  await db.query(`SELECT pg_advisory_xact_lock(hashtext('tls_launch_offer'))`);
+  const { rows: [c] } = await db.query(
+    `SELECT COUNT(*)::int AS n FROM portfolios WHERE launch_offer AND plan_region = $1 AND ($2::uuid IS NULL OR id <> $2::uuid)`,
+    [region, excludeId]);
+  if (c.n >= OFFER_LIMIT) {
+    throw Object.assign(new Error(`Ya se usaron los ${OFFER_LIMIT} cupos de la oferta de lanzamiento para ${region === 'co' ? 'Colombia' : 'otros países'}`), { status: 400 });
+  }
+}
+
 // Todo lo de este archivo es exclusivo del Super administrador
 router.use(authenticate, requireRole('super_admin'));
 
@@ -44,6 +77,7 @@ router.get('/portfolios', async (_req: AuthRequest, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT p.id, p.name, p.slug, p.hidden, p.bre_b_key, p.whatsapp_number, p.order_prefix, p.created_at,
+        p.plan_region, p.launch_offer, to_char(p.plan_started_at, 'YYYY-MM-DD') AS plan_started_at,
         (SELECT COUNT(*) FROM users u WHERE u.portfolio_id = p.id AND u.role = 'admin')::int AS admins,
         (SELECT COUNT(*) FROM users u WHERE u.portfolio_id = p.id AND u.role = 'client')::int AS clients,
         (SELECT COUNT(*) FROM products pr WHERE pr.portfolio_id = p.id)::int AS products,
@@ -63,8 +97,9 @@ router.post('/portfolios', async (req: AuthRequest, res) => {
   if (!/^[a-z0-9-]{3,30}$/.test(cleanSlug)) return res.status(400).json({ error: 'El enlace debe tener 3-30 caracteres (a-z, 0-9, guiones)' });
 
   // Administrador de la tienda (opcional aquí; el formulario lo exige junto con su documento)
-  let adm: any = null, doc: any = null;
+  let adm: any = null, doc: any = null, plan: ReturnType<typeof parsePlan>;
   try {
+    plan = parsePlan(req.body);
     if (admin && (admin.name || admin.email || admin.password)) {
       const aname = String(admin.name || '').trim(), mail = String(admin.email || '').toLowerCase().trim();
       if (!aname || !/^\S+@\S+\.\S+$/.test(mail)) throw new Error('Indica el nombre y un correo válido del administrador');
@@ -83,11 +118,14 @@ router.post('/portfolios', async (req: AuthRequest, res) => {
       const { rows: [d2] } = await db.query(`SELECT id FROM users WHERE email = $1`, [adm.mail]);
       if (d2) { await db.query('ROLLBACK'); return res.status(400).json({ error: 'Ese correo ya está registrado' }); }
     }
+    const region = plan.plan_region || 'co';
+    if (plan.launch_offer) await checkOfferQuota(db, region, null);
     const { rows: [pf] } = await db.query(
-      `INSERT INTO portfolios (name, slug, bre_b_key, whatsapp_number, order_prefix)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      `INSERT INTO portfolios (name, slug, bre_b_key, whatsapp_number, order_prefix, plan_region, launch_offer, plan_started_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
       [String(name).trim(), cleanSlug, String(bre_b_key).trim(), String(whatsapp_number).trim(),
-       String(order_prefix || 'BOL').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'BOL']);
+       String(order_prefix || 'BOL').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'BOL',
+       region, !!plan.launch_offer, plan.plan_started_at || null]);
     for (const [key, value] of [['inventory_reserve_hours', '12'], ['payment_confirm_hours', '48'], ['min_payment_amount', '10000']]) {
       await db.query(
         `INSERT INTO settings (portfolio_id, key, value) VALUES ($1, $2, $3)
@@ -108,28 +146,46 @@ router.post('/portfolios', async (req: AuthRequest, res) => {
     res.json({ ...pf, admin: adminOut });
   } catch (e: any) {
     try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    if (e?.status === 400) return res.status(400).json({ error: e.message });
     console.error(e);
     serverError(res, e, 'No se pudo crear la tienda');
   } finally { db.release(); }
 });
 
 router.put('/portfolios/:id', async (req: AuthRequest, res) => {
+  let plan: ReturnType<typeof parsePlan>;
+  try { plan = parsePlan(req.body); } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  const db = await pool.connect();
   try {
+    await db.query('BEGIN');
+    const { rows: [cur] } = await db.query(`SELECT id, plan_region, launch_offer FROM portfolios WHERE id = $1 FOR UPDATE`, [req.params.id]);
+    if (!cur) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Portafolio no encontrado' }); }
+    const region = plan.plan_region ?? cur.plan_region;
+    const offer = plan.launch_offer ?? cur.launch_offer;
+    // Solo consume un cupo si la tienda entra a la oferta o cambia de región con la oferta activa
+    if (offer && (!cur.launch_offer || region !== cur.plan_region)) await checkOfferQuota(db, region, cur.id);
     const { name, bre_b_key, whatsapp_number, order_prefix, whatsapp_template } = req.body;
-    const { rows: [pf] } = await pool.query(
+    const { rows: [pf] } = await db.query(
       `UPDATE portfolios SET
          name = COALESCE(NULLIF($2, ''), name),
          bre_b_key = COALESCE(NULLIF($3, ''), bre_b_key),
          whatsapp_number = COALESCE(NULLIF($4, ''), whatsapp_number),
          order_prefix = COALESCE(NULLIF($5, ''), order_prefix),
-         whatsapp_template = COALESCE($6, whatsapp_template)
+         whatsapp_template = COALESCE($6, whatsapp_template),
+         plan_region = $7, launch_offer = $8,
+         plan_started_at = CASE WHEN $9::boolean THEN $10::date ELSE plan_started_at END
        WHERE id = $1 RETURNING *`,
       [req.params.id, String(name || '').trim(), String(bre_b_key || '').trim(), String(whatsapp_number || '').trim(),
        String(order_prefix || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6),
-       whatsapp_template !== undefined ? String(whatsapp_template) : null]);
-    if (!pf) return res.status(404).json({ error: 'Portafolio no encontrado' });
+       whatsapp_template !== undefined ? String(whatsapp_template) : null,
+       region, offer, plan.plan_started_at !== undefined, plan.plan_started_at ?? null]);
+    await db.query('COMMIT');
     res.json(pf);
-  } catch (e) { console.error(e); res.status(500).json({ error: 'Error del servidor' }); }
+  } catch (e: any) {
+    try { await db.query('ROLLBACK'); } catch { /* ya cerrada */ }
+    if (e?.status === 400) return res.status(400).json({ error: e.message });
+    console.error(e); res.status(500).json({ error: 'Error del servidor' });
+  } finally { db.release(); }
 });
 
 /* ── Ocultar / mostrar una tienda a los clientes ── */

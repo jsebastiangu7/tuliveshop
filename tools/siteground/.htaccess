@@ -4,6 +4,7 @@
 Options -Indexes
 DirectoryIndex index.html
 AddDefaultCharset UTF-8
+AddCharset UTF-8 .html .js .css .txt .xml
 AddType application/javascript .js
 AddType image/x-icon .ico
 
@@ -28,6 +29,10 @@ RewriteRule ^legal/?$ legal.html [L]
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Strict-Transport-Security "max-age=31536000"
   Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+  # Las páginas no se guardan en el CDN ni en el navegador: cada publicación se ve de inmediato
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
 </IfModule>
 
 # Velocidad (también cuenta para Google): compresión y caché

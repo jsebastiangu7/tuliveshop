@@ -439,7 +439,7 @@ router.post('/reports/:id/resolve', authenticate, requireRole('admin', 'super_ad
         [report.id]);
       await db.query(
         `INSERT INTO payments (portfolio_id, order_id, amount, method, reference, payment_date)
-         VALUES ($1::uuid, $2::uuid, $3::numeric, 'Bre-b', $4, CURRENT_DATE)`,
+         VALUES ($1::uuid, $2::uuid, $3::numeric, 'Bre-b', $4, (NOW() AT TIME ZONE 'America/Bogota')::date)`,
         [report.portfolio_id, report.order_id, String(report.amount), reference]);
       const totals = await getOrderTotals(report.order_id, db);
       newStatus = totals.balance <= 0 ? 'paid' : 'apartada';

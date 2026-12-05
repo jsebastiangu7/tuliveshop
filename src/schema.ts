@@ -173,12 +173,17 @@ export async function ensureSchema() {
       amount        NUMERIC(14,2) NOT NULL CHECK (amount > 0),
       percent       NUMERIC(5,2) CHECK (percent IS NULL OR (percent > 0 AND percent <= 100)),
       note          TEXT,
-      discount_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      discount_date DATE NOT NULL DEFAULT ((NOW() AT TIME ZONE 'America/Bogota')::date),
       created_by    UUID,
       created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
   await pool.query(`CREATE INDEX IF NOT EXISTS order_discounts_order_idx ON order_discounts (order_id)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS order_discounts_pf_date_idx ON order_discounts (portfolio_id, discount_date)`);
+  // Fechas automáticas en hora de Colombia: con CURRENT_DATE (UTC en Neon) lo registrado entre las
+  // 7 p. m. y la medianoche (la hora de los lives) quedaba con la fecha del día siguiente.
+  for (const [t, c] of [['payments', 'payment_date'], ['goal_payments', 'payment_date'], ['donations', 'donation_date'], ['order_discounts', 'discount_date']]) {
+    await pool.query(`ALTER TABLE ${t} ALTER COLUMN ${c} SET DEFAULT ((NOW() AT TIME ZONE 'America/Bogota')::date)`);
+  }
   // Total NETO de cada pedido (productos − descuentos). Todos los cálculos de total/saldo usan esta vista.
   await pool.query(`
     CREATE OR REPLACE VIEW order_net_totals AS

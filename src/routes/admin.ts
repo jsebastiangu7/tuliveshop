@@ -1007,7 +1007,7 @@ router.post('/orders/:id/discounts', async (req: AuthRequest, res: Response) => 
     }
     await db.query(
       `INSERT INTO order_discounts (portfolio_id, order_id, amount, percent, note, discount_date, created_by)
-       VALUES ($1,$2,$3,$4,$5,COALESCE($6::date, CURRENT_DATE),$7)`,
+       VALUES ($1,$2,$3,$4,$5,COALESCE($6::date, (NOW() AT TIME ZONE 'America/Bogota')::date),$7)`,
       [pf, order.id, amount, pct, note, date, req.user!.id]);
     const out = await syncPaidStatus(db, order.id, pf);
     await db.query('COMMIT');

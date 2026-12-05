@@ -537,3 +537,17 @@ test('las páginas se revalidan siempre: tras publicar no se queda la versión v
     assert.equal(r.headers.get('cache-control'), 'no-cache', p);
   }
 });
+
+test('fechas automáticas en hora de Colombia (no UTC): lo de la noche no pasa al día siguiente', async () => {
+  for (const [t, c] of [['payments', 'payment_date'], ['goal_payments', 'payment_date'], ['donations', 'donation_date'], ['order_discounts', 'discount_date']]) {
+    const def = await one(`SELECT column_default FROM information_schema.columns WHERE table_name = $1 AND column_name = $2`, [t, c]);
+    assert.match(String(def), /America\/Bogota/, `${t}.${c}`);
+  }
+  // Simula una base en UTC a las 11 p. m. de Colombia (04:00 UTC del día siguiente)
+  const client = await pool.connect();
+  try {
+    await client.query(`SET TIME ZONE 'UTC'`);
+    const d = await client.query(`SELECT (TIMESTAMPTZ '2026-12-05 04:00:00+00' AT TIME ZONE 'America/Bogota')::date::text AS d`);
+    assert.equal(d.rows[0].d, '2026-12-04');
+  } finally { client.release(); }
+});

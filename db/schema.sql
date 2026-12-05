@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS payments (
   method       TEXT,
   reference    TEXT,
   note         TEXT,
-  payment_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  payment_date DATE NOT NULL DEFAULT ((NOW() AT TIME ZONE 'America/Bogota')::date),
   created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS goal_payments (
   portfolio_id UUID NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
   goal_id      UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
   amount       NUMERIC(14,2) NOT NULL,
-  payment_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  payment_date DATE NOT NULL DEFAULT ((NOW() AT TIME ZONE 'America/Bogota')::date),
   created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -186,7 +186,7 @@ CREATE TABLE IF NOT EXISTS donations (
   entity        TEXT,
   amount        NUMERIC(14,2) NOT NULL,
   certificate   TEXT,
-  donation_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  donation_date DATE NOT NULL DEFAULT ((NOW() AT TIME ZONE 'America/Bogota')::date),
   note          TEXT,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
